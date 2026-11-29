@@ -1,0 +1,43 @@
+<!DOCTYPE html><html lang="bn"><head><meta charset="utf-8"><title>Food Place Restaurant &amp; Party Center</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&family=Bowlby+One&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head><body>
+<header><div class="wm">FOOD <b>PLACE</b><small>Restaurant &amp; Party Center</small></div><nav><a class="nv on" id="n-bill" onclick="return go('bill')">বিলিং</a><a class="nv" id="n-hist" onclick="return go('hist')">সব বিক্রি</a><a class="nv" id="n-wtr" onclick="return go('wtr')">ওয়েটার</a><a class="nv" id="n-menu" onclick="return go('menu')">মেনু</a></nav><span id="clock"></span></header>
+<main>
+<div id="pg-bill" class="pos">
+<section class="menu"><div class="mh"><input id="q" type="search" placeholder="আইটেম খুঁজুন…" oninput="Q=this.value;rm()"></div><nav class="tabs" id="tabs"></nav><div id="grid"></div></section>
+<aside class="slip"><div class="sh"><b>অর্ডার <span id="ono"></span></b><button class="sm" onclick="nb()">+ নতুন বিল</button></div>
+<div class="f"><label>ওয়েটার (তালিকা থেকে বাছুন)</label><div class="chips" id="wl"></div></div>
+<div class="lns" id="cb"></div>
+<div class="sf"><div class="addc"><input id="cn" placeholder="মেনুতে নেই এমন আইটেম"><input id="cp" class="p" type="number" placeholder="দাম"><button onclick="ac()">যোগ</button></div>
+<div class="tot"><span>মোট</span><b id="tt"></b></div><div class="bn" id="bn"></div>
+<button class="pri go" onclick="pr()">সেভ ও প্রিন্ট</button></div></aside></div>
+<div id="pg-hist" class="wrap" hidden><h1>সব বিক্রি</h1><p class="mu" id="hs"></p>
+<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>বিল নং</th><th>সময়</th><th>ওয়েটার</th><th class="r">মোট</th><th></th></tr></thead><tbody id="hb"></tbody></table></div></div>
+<div id="pg-wtr" class="wrap" hidden><h1>ওয়েটার</h1><p class="mu">ওয়েটার যোগ করুন এবং প্রত্যেকের বিক্রি ও বোনাস আলাদাভাবে দেখুন।</p>
+<div class="card frm"><input id="wn" placeholder="নতুন ওয়েটারের নাম" onkeydown="if(event.key==='Enter')wadd()"><button class="pri" onclick="wadd()">ওয়েটার যোগ করুন</button></div>
+<div class="frm"><label>থেকে</label><input type="date" id="rf" style="flex:none"><label>পর্যন্ত</label><input type="date" id="rt" style="flex:none"><button onclick="wp()">দেখুন</button></div>
+<div class="stats" id="ws"></div>
+<div class="card" style="padding:0;overflow:auto"><table><thead><tr><th>ওয়েটার</th><th class="r">বিল</th><th class="r">বিক্রি</th><th class="r">বোনাস</th><th></th></tr></thead><tbody id="wt"></tbody></table></div><div id="wdet"></div></div>
+<div id="pg-menu" class="wrap" hidden><h1>মেনু</h1><p class="mu">বাম পাশ থেকে ক্যাটাগরি বাছুন, তারপর তার ভেতরে আইটেম যোগ বা পরিবর্তন করুন।</p>
+<div class="alert" id="npbox" hidden></div>
+<div class="two">
+<aside class="card side"><h3>ক্যাটাগরি</h3><div class="addrow"><input id="cn2" placeholder="নতুন ক্যাটাগরির নাম" onkeydown="if(event.key==='Enter')cadd()"><button class="pri" onclick="cadd()">যোগ</button></div><div id="cs" class="cl"></div></aside>
+<section>
+<div class="card mbarx"><div class="mt1"><h3 id="mtitle"></h3><div class="acts"><button class="del" id="cdel" onclick="cdl()">ক্যাটাগরি মুছুন</button><button class="pri" onclick="iform()">+ নতুন আইটেম</button></div></div>
+<div class="addrow"><input id="mq" type="search" placeholder="সব মেনুতে খুঁজুন" oninput="mp()"></div></div>
+<div class="card" id="fm" hidden onkeydown="if(event.key==='Enter'&&event.target.tagName==='INPUT')padd()"><h3 id="ft"></h3>
+<div class="g2"><div class="f"><label>আইটেমের নাম</label><input id="pn"></div><div class="f"><label>ক্যাটাগরি</label><select id="pc"></select></div></div>
+<div class="f"><label>সাইজ ও দাম (সাইজ একটাই হলে শুধু দাম দিন)</label><div id="vrows"></div><button class="sm" onclick="vr()">+ আরেকটি সাইজ</button></div>
+<label class="chk"><input type="checkbox" id="ps"> ★ স্পেশাল (ওয়েটার প্রতি পিসে ৫ টাকা)</label>
+<div class="acts"><button class="pri" id="fs" onclick="padd()"></button><button onclick="fclose()">বন্ধ করুন</button></div></div>
+<div id="pt"></div>
+</section></div></div>
+<dialog id="dlg"><h3 id="dt"></h3><p class="mu" id="dm"></p><div class="f"><label>আইটেমগুলো অন্য ক্যাটাগরিতে সরান</label><div class="addrow"><select id="dmv"></select><button class="pri" onclick="cdgo(false)">সরিয়ে মুছুন</button></div></div>
+<div class="acts end"><button class="del" onclick="cdgo(true)">আইটেমসহ সব মুছুন</button><button onclick="$('dlg').close()">বাতিল</button></div></dialog>
+</main>
+<div class="mbar" onclick="document.querySelector('.slip').scrollIntoView({behavior:'smooth'})"><span id="mn"></span><b id="mt"></b></div>
+<div id="toast"></div><div id="inv"></div>
+<script>setInterval(()=>{document.getElementById('clock').textContent=new Date().toLocaleString('en-GB')},1000)</script>
+<script src="app.js"></script></body></html>
