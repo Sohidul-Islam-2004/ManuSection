@@ -23,7 +23,7 @@ const Waiter = model('Waiter', new Schema({
 }));
 const Category = model('Category', new Schema({ name: { type: String, unique: true } }));
 const Counter = model('Counter', new Schema({ _id: String, n: Number }));
-const Bill = model('Bill', new Schema({
+const billSchema = new Schema({
   no: Number,
   tableNo: { type: String, default: '' },
   status: { type: String, default: 'paid' }, // 'open' = running table, 'paid' = completed bill
@@ -32,8 +32,16 @@ const Bill = model('Bill', new Schema({
   lines: [{ name: String, price: Number, qty: Number, special: Boolean, parcel: { type: Boolean, default: false }, _id: false }],
   total: Number,
   bonus: { specialQty: Number, otherSales: Number, parcelSales: Number, blocks: Number, amount: Number, each: Number },
+  claimBy: String, // cashier who opened this running table (soft lock)
+  claimAt: Date,
   createdAt: { type: Date, default: Date.now }
-}));
+});
+// only one running order per table, even when two waiters send at the same moment
+billSchema.index({ tableNo: 1 }, { unique: true, partialFilterExpression: { status: 'open' }, collation: { locale: 'en', strength: 2 } });
+const Bill = model('Bill', billSchema);
+Bill.on('index', err => { if (err) console.error('Open-table index not built (duplicate open tables exist?):', err.message); });
+// remembers each waiter send for 6 hours so a double tap or retry is not added twice
+const Sent = model('Sent', new Schema({ _id: String, createdAt: { type: Date, default: Date.now, expires: 21600 } }));
 
 // Bonus rule: Parcel items are excluded from waiter bonus.
 // 5 tk per piece of non-parcel special items + 5 tk per full 500 tk of non-parcel other sales.
@@ -325,24 +333,43 @@ app.post('/api/orders/table', ah(async (req, res) => {
   if (!d.tableNo) return res.status(400).json({ error: 'টেবিল নম্বর বাছুন' });
   if (!d.lines.length) return res.status(400).json({ error: 'আগে আইটেম যোগ করুন' });
 
-  let existing = await Bill.findOne({ status: 'open', tableNo: same(d.tableNo) });
-  if (existing) {
-    // Merge new items into existing open table order
-    d.lines.forEach(nl => {
-      const match = existing.lines.find(el => el.name === nl.name && el.price === nl.price && !!el.parcel === !!nl.parcel);
-      if (match) match.qty += nl.qty;
-      else existing.lines.push(nl);
-    });
-    const mergedWaiters = [...new Set([...existing.waiters, ...d.waiters])];
-    const recalculated = calc(existing.lines, mergedWaiters);
-    existing.waiters = mergedWaiters;
-    existing.total = recalculated.total;
-    existing.bonus = recalculated.bonus;
-    existing.rev = (existing.rev || 0) + 1;
-    await existing.save();
-    return res.json(existing);
+  const cid = String(req.body.clientId || '').slice(0, 80);
+  if (cid) {
+    try { await Sent.create({ _id: cid }); }
+    catch (x) {
+      if (x.code === 11000) return res.json(await Bill.findOne({ status: 'open', tableNo: same(d.tableNo) }) || { ok: true, duplicate: true });
+      throw x;
+    }
   }
-  res.json(await Bill.create(d));
+  try {
+    for (let n = 0; n < 6; n++) {
+      const existing = await Bill.findOne({ status: 'open', tableNo: same(d.tableNo) });
+      if (!existing) {
+        try { return res.json(await Bill.create(d)); }
+        catch (x) { if (x.code === 11000) continue; throw x; } // another waiter created it first: merge into theirs
+      }
+      const lines = existing.lines.map(l => ({ name: l.name, price: l.price, qty: l.qty, special: l.special, parcel: !!l.parcel }));
+      d.lines.forEach(nl => {
+        const match = lines.find(el => el.name === nl.name && el.price === nl.price && !!el.parcel === !!nl.parcel);
+        if (match) match.qty += nl.qty; else lines.push({ ...nl });
+      });
+      const waiters = [...new Set([...existing.waiters, ...d.waiters])];
+      const rev = existing.rev || 0;
+      const saved = await Bill.findOneAndUpdate(
+        { _id: existing._id, status: 'open', rev: rev || { $in: [0, null] } },
+        { lines, waiters, ...calc(lines, waiters), rev: rev + 1 }, { new: true });
+      if (saved) return res.json(saved);
+    }
+    throw new Error('টেবিলটি এখন ব্যস্ত। একটু পরে আবার পাঠান।');
+  } catch (x) {
+    if (cid) await Sent.deleteOne({ _id: cid }); // let the waiter retry
+    throw x;
+  }
+}));
+
+app.post('/api/orders/:id/claim', ah(async (req, res) => {
+  await Bill.updateOne({ _id: req.params.id, status: 'open' }, { claimBy: req.user.name || '', claimAt: new Date() });
+  res.json({ ok: true });
 }));
 
 // Bills (Cashier Finalize / Save / Print)
@@ -357,22 +384,23 @@ app.put('/api/bills/:id', ah(async (req, res) => {
   const existing = await Bill.findById(req.params.id);
   if (!existing) return res.status(404).json({ error: 'বিল পাওয়া যায়নি' });
   const d = clean({ ...req.body, status: req.body.status || 'paid' });
-  const stale = { error: 'এই টেবিলে ওয়েটার নতুন আইটেম পাঠিয়েছে। ওপরের টেবিল বাটনে চাপ দিয়ে আবার লোড করুন।' };
-  // check before taking a bill number, so a refused save does not skip one
-  if (existing.status === 'open' && req.body.rev !== undefined && +req.body.rev !== (existing.rev || 0)) return res.status(409).json(stale);
+  const rev = existing.rev || 0;
+  const stale = {
+    error: existing.status === 'open'
+      ? 'এই টেবিলে ওয়েটার নতুন আইটেম পাঠিয়েছে। ওপরের টেবিল বাটনে চাপ দিয়ে আবার লোড করুন।'
+      : 'এই বিল অন্য কেউ আগেই সেভ বা পরিবর্তন করেছে। সব বিক্রি থেকে আবার খুলে দেখুন।'
+  };
+  // every save bumps rev, so a stale screen can never overwrite a bill someone else already saved
+  if (req.body.rev !== undefined && +req.body.rev !== rev) return res.status(409).json(stale);
   let no = existing.no;
   if (d.status === 'paid' && !no) {
     const c = await Counter.findOneAndUpdate({ _id: 'bill' }, { $inc: { n: 1 } }, { upsert: true, new: true });
     no = c.n;
   }
-  const filter = { _id: req.params.id }, update = { ...d, no };
-  if (existing.status === 'open') {
-    filter.rev = existing.rev || { $in: [0, null] };
-    if (d.status === 'paid') update.createdAt = new Date(); // sale is dated when paid, not when ordered
-    const saved = await Bill.findOneAndUpdate(filter, update, { new: true });
-    return saved ? res.json(saved) : res.status(409).json(stale);
-  }
-  res.json(await Bill.findByIdAndUpdate(req.params.id, update, { new: true }));
+  const update = { ...d, no, rev: rev + 1 };
+  if (existing.status === 'open' && d.status === 'paid') update.createdAt = new Date(); // sale is dated when paid, not when ordered
+  const saved = await Bill.findOneAndUpdate({ _id: req.params.id, rev: rev || { $in: [0, null] } }, update, { new: true });
+  saved ? res.json(saved) : res.status(409).json(stale);
 }));
 
 app.delete('/api/bills/:id', ah(async (req, res) => {

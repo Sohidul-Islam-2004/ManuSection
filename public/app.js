@@ -40,6 +40,7 @@ function init() {
     if (!CURRENT_USER || CURRENT_USER.role !== 'cashier' || $('pg-bill').hidden) return;
     try {
       OPEN = await api('/orders/open');
+      if (bill && bill.status === 'open') api('/orders/' + bill._id + '/claim', 'POST').catch(() => { });
       const o = bill && bill.status === 'open' && !dirty && !printing && OPEN.find(x => x._id === bill._id);
       if (o && (o.rev || 0) !== (bill.rev || 0)) { ld(o); toast('টেবিল ' + o.tableNo + '-এ নতুন আইটেম এসেছে'); }
       rlive();
@@ -186,23 +187,30 @@ const loadMySummary = G(async () => {
 });
 
 /* ---------- live open tables (Cashier) ---------- */
+function busyBy(o) {
+  return o.claimBy && CURRENT_USER && o.claimBy !== CURRENT_USER.name && Date.now() - new Date(o.claimAt) < 120000 ? o.claimBy : '';
+}
 function rlive() {
   const bar = $('live-bar');
   if (!OPEN.length) { bar.hidden = true; return; }
   bar.hidden = false;
   bar.innerHTML = `<b>চলমান টেবিল (${OPEN.length}):</b>` + OPEN.map(o => {
     const active = bill && bill._id === o._id;
-    return `<button class="tchip ${active ? 'on' : ''}" onclick="loadTable('${o._id}')">${e(o.tableNo)} <small>${T(o.total)}</small></button>`;
+    const by = busyBy(o);
+    return `<button class="tchip ${active ? 'on' : ''} ${by ? 'busy' : ''}" onclick="loadTable('${o._id}')">${e(o.tableNo)} <small>${T(o.total)}</small>${by ? `<small class="who">${e(by)} ধরেছে</small>` : ''}</button>`;
   }).join('');
 }
 
 function loadTable(id) {
   const o = OPEN.find(x => x._id === id);
   if (!o) return;
+  const by = busyBy(o);
+  if (by && !confirm(by + ' এই টেবিলের বিল ধরেছে। তবুও খুলবেন?')) return;
   if (cart.length && dirty && (!bill || bill._id !== o._id)) {
     if (!confirm('বর্তমান অর্ডারটি সেভ করা হয়নি। টেবিল ' + o.tableNo + ' লোড করবেন?')) return;
   }
   ld(o);
+  api('/orders/' + id + '/claim', 'POST').catch(() => { });
   rlive();
   toast('টেবিল ' + o.tableNo + ' লোড হয়েছে');
 }
@@ -233,6 +241,35 @@ function rm() {
     const a = document.querySelector('#tabs a.on'); if (a) $('tabs').scrollTo({ left: a.offsetLeft - 80, behavior: 'smooth' });
   }), { rootMargin: '-140px 0px -70% 0px' });
   document.querySelectorAll('.cat').forEach(s => IO.observe(s));
+  quickRow('quick', 'add');
+}
+
+/* ---------- fast menu: best-sellers row + quantity badges on every item ---------- */
+function useStore() { try { return JSON.parse(localStorage.getItem('fpUse') || '{}'); } catch (_) { return {}; } }
+function bump(i, j, box, fn) {
+  const m = M[i]; if (!m) return;
+  try { const u = useStore(), k = m.name + '|' + m.variants[j].label; u[k] = (u[k] || 0) + 1; localStorage.setItem('fpUse', JSON.stringify(u)); } catch (_) { /* private mode: skip */ }
+  quickRow(box, fn);
+  if (navigator.vibrate) navigator.vibrate(12);
+}
+function quickRow(box, fn) {
+  const el = $(box); if (!el) return;
+  const u = useStore(), top = [];
+  M.forEach((m, i) => m.variants.forEach((v, j) => { const c = u[m.name + '|' + v.label]; if (c && v.price > 0) top.push([c, i, j]); }));
+  top.sort((x, y) => y[0] - x[0]);
+  el.hidden = !top.length;
+  el.innerHTML = top.length ? '<b>বেশি বিক্রি</b>' + top.slice(0, 10).map(([, i, j]) => { const m = M[i], v = m.variants[j]; return `<button class="qk" onclick="${fn}(${i},${j})">${e(m.name)}${m.variants.length > 1 ? ' <small>' + e(v.label) + '</small>' : ''} <b>${v.price}</b></button>`; }).join('') : '';
+  markQty();
+}
+function markQty() {
+  [['#grid, #quick', cart], ['#wgrid, #wquick', WCART]].forEach(([sel, list]) => document.querySelectorAll(sel).forEach(root => {
+    root.querySelectorAll('button[onclick^="add("], button[onclick^="waddItem("]').forEach(b => {
+      const mm = /\((\d+),(\d+)/.exec(b.getAttribute('onclick')), m = M[+mm[1]]; if (!m) return;
+      const v = m.variants[+mm[2]], n = m.name + (m.variants.length > 1 ? ' (' + v.label + ')' : '');
+      b.dataset.q = list.filter(x => x.n === n && x.p === v.price).reduce((s, x) => s + x.q, 0) || '';
+    });
+    root.querySelectorAll('.it').forEach(it => it.classList.toggle('sel', !!it.querySelector('button[data-q]:not([data-q=""])')));
+  }));
 }
 
 function qkey(ev) {
@@ -260,6 +297,7 @@ function tw(i) { const n = W.filter(w => w.active !== false)[i].name; sel.has(n)
 
 /* ---------- billing: cart ---------- */
 function add(i, j, isParcel = false) {
+  bump(i, j, 'quick', 'add');
   const m = M[i], v = m.variants[j], n = m.name + (m.variants.length > 1 ? ' (' + v.label + ')' : '');
   const f = cart.find(x => x.n === n && x.p === v.price && !!x.pr === isParcel);
   f ? f.q++ : cart.push({ n, b: m.name, p: v.price, q: 1, sp: m.special, pr: isParcel });
@@ -289,6 +327,7 @@ function rc() {
     <div class="lm"><span class="stp"><button onclick="qy(${i},-1)">−</button><b>${x.q}</b><button onclick="qy(${i},1)">+</button></span>×<input type="number" min="0" value="${x.p}" onchange="cart[${i}].p=+this.value;rc()"><b class="t">${T(x.p * x.q)}</b></div>
   </div>`).join('') || '<div class="emp">মেনু থেকে দামে ট্যাপ করে আইটেম যোগ করুন</div>';
   ri();
+  markQty();
 }
 
 async function sp(i, on) {
@@ -420,8 +459,8 @@ function rword() {
   $('wwaiters').innerHTML = CURRENT_USER && CURRENT_USER.role === 'waiter'
     ? `<label><input type="checkbox" checked disabled><span>${e(CURRENT_USER.name)}</span></label>`
     : W.filter(w => w.active !== false).length ? W.filter(w => w.active !== false).map((w, i) =>
-    `<label><input type="checkbox" ${W_SEL.has(w.name) ? 'checked' : ''} onchange="wtw(${i})"><span>${e(w.name)}</span></label>`
-  ).join('') : 'আগে ওয়েটার পেজ থেকে নাম যোগ করুন';
+      `<label><input type="checkbox" ${W_SEL.has(w.name) ? 'checked' : ''} onchange="wtw(${i})"><span>${e(w.name)}</span></label>`
+    ).join('') : 'আগে ওয়েটার পেজ থেকে নাম যোগ করুন';
   rwm();
   rwcart();
 }
@@ -437,6 +476,7 @@ function rwm() {
     return `<section class="cat" data-wc="${e(c)}"><h2>${e(c)}</h2><div class="its">` +
       l.map(([m, i]) => `<div class="it"><span class="nm">${m.code ? `<span class="icode">${e(m.code)}</span>` : ''}${m.special ? '<em>★</em> ' : ''}${e(m.name)}</span><i></i><span class="pv">${m.variants.map((v, j) => `<button onclick="waddItem(${i},${j})">${m.variants.length > 1 ? '<small>' + e(v.label) + '</small>' : ''}${v.price || '?'}</button>`).join('')}</span></div>`).join('') + '</div></section>';
   }).join('') || '<p class="mu pad">কোনো আইটেম পাওয়া যায়নি</p>';
+  quickRow('wquick', 'waddItem');
 }
 function wjc(c) { const el = [...document.querySelectorAll('[data-wc]')].find(x => x.dataset.wc === c); if (el) el.scrollIntoView({ behavior: 'smooth' }); return false; }
 function wqkey(ev) {
@@ -452,6 +492,7 @@ function wqkey(ev) {
   }
 }
 function waddItem(i, j) {
+  bump(i, j, 'wquick', 'waddItem');
   const m = M[i], v = m.variants[j], n = m.name + (m.variants.length > 1 ? ' (' + v.label + ')' : '');
   const f = WCART.find(x => x.n === n && x.p === v.price && !x.pr);
   f ? f.q++ : WCART.push({ n, p: v.price, q: 1, sp: m.special, pr: false });
@@ -473,21 +514,23 @@ function rwcart() {
   $('wtt').textContent = T(WCART.reduce((s, x) => s + x.p * x.q, 0));
   $('wmt').textContent = $('wtt').textContent;
   $('wmn').textContent = WCART.reduce((s, x) => s + x.q, 0) + ' আইটেম · অর্ডার দেখুন';
+  markQty();
 }
 function wclear() { WCART = []; rwcart(); }
 
-let sending = false;
+let sending = false, sendKey = '', sendId = '';
 const wsend = G(async () => {
   if (sending) return;
   if (!W_TBL) throw new Error('আগে টেবিল নম্বর বাছুন');
   if (!WCART.length) throw new Error('অর্ডারে কোনো আইটেম নেই');
   sending = true;
   try {
-    await api('/orders/table', 'POST', {
-      tableNo: W_TBL,
-      waiters: [...W_SEL],
-      lines: WCART.map(x => ({ name: x.n, price: x.p, qty: x.q, special: x.sp, parcel: !!x.pr }))
-    });
+    const lines = WCART.map(x => ({ name: x.n, price: x.p, qty: x.q, special: x.sp, parcel: !!x.pr }));
+    const key = W_TBL + '|' + JSON.stringify(lines);
+    // same cart + table keeps the same id, so a retry after a slow network is not added twice
+    if (key !== sendKey) { sendKey = key; sendId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2); }
+    await api('/orders/table', 'POST', { tableNo: W_TBL, waiters: [...W_SEL], lines, clientId: sendId });
+    sendKey = '';
   } finally { sending = false; }
   toast(W_TBL + '-এর অর্ডার ক্যাশে পাঠানো হয়েছে!');
   WCART = [];

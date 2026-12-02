@@ -9,29 +9,32 @@
   <link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="icon" href="logo.jpg" type="image/jpeg">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="theme-staff.css">
 </head>
 <body>
-  <section id="login-screen" class="login-screen">
+  <section id="login-screen" class="page">
+    <div class="page-head">
+      <h1>লগইন করুন</h1>
+      <p class="mu">রেস্টুরেন্ট অর্ডার ও বিলিং সিস্টেম</p>
+    </div>
     <div class="login-card">
       <div class="login-mark"><img src="logo.jpg" alt="ফুড প্লেস লোগো"></div>
       <p class="login-brand">ফুড প্লেস</p>
-      <p class="mu">রেস্টুরেন্ট অর্ডার ও বিলিং সিস্টেম</p>
-      <h1>লগইন করুন</h1>
       <div class="login-modes" role="group" aria-label="লগইন ধরন">
-        <button id="login-cashier" type="button" class="on" onclick="setLoginRole('cashier')">ক্যাশিয়ার / অ্যাডমিন</button>
-        <button id="login-waiter" type="button" onclick="setLoginRole('waiter')">ওয়েটার</button>
+        <button id="login-cashier" type="button" class="on chip" onclick="setLoginRole('cashier')">ক্যাশিয়ার / অ্যাডমিন</button>
+        <button id="login-waiter" type="button" class="chip" onclick="setLoginRole('waiter')">ওয়েটার</button>
       </div>
       <form onsubmit="return login(event)">
-        <div class="f"><label id="login-name-label" for="login-name">ক্যাশিয়ার লগইন নাম</label><input id="login-name" autocomplete="username" required></div>
-        <div class="f"><label id="login-password-label" for="login-password">পাসওয়ার্ড</label><input id="login-password" type="password" autocomplete="current-password" required></div>
+        <div class="f"><label id="login-name-label" for="login-name">ক্যাশিয়ার লগইন নাম</label><input id="login-name" autocomplete="username" required class="input"></div>
+        <div class="f"><label id="login-password-label" for="login-password">পাসওয়ার্ড</label><input id="login-password" type="password" autocomplete="current-password" required class="input"></div>
         <p id="login-error" class="login-error" aria-live="polite"></p>
-        <button id="login-submit" class="pri go" type="submit">লগইন করুন</button>
+        <button id="login-submit" class="btn btn-primary" type="submit">লগইন করুন</button>
       </form>
-      <small id="login-hint">ক্যাশিয়ার / অ্যাডমিনের নির্ধারিত লগইন তথ্য ব্যবহার করুন।</small>
+      <small id="login-hint" class="mu">ক্যাশিয়ার / অ্যাডমিনের নির্ধারিত লগইন তথ্য ব্যবহার করুন।</small>
     </div>
   </section>
 
-  <header id="app-header" hidden>
+  <header id="app-header" class="page-head" hidden>
     <div class="wm">
       <span class="wm-mark"><img src="logo.jpg" alt=""></span>
       <span class="wm-copy"><b>ফুড প্লেস</b><small>রেস্টুরেন্ট ও পার্টি সেন্টার</small></span>
@@ -52,15 +55,16 @@
 
   <main id="app-main" hidden>
     <!-- 1. CASHIER BILLING PAGE -->
-    <div id="pg-bill">
+    <div id="pg-bill" class="page">
       <!-- Live Running Tables from Waiters -->
       <div id="live-bar" class="live-bar" hidden></div>
 
       <div class="pos">
         <div class="menu">
           <div class="mh">
-            <input id="q" placeholder="কোড (যেমন 52) বা নাম লিখে খুঁজুন..." oninput="Q=this.value;rm()" onkeydown="qkey(event)">
+            <input id="q" placeholder="কোড (যেমন 52) বা নাম লিখে খুঁজুন..." oninput="Q=this.value;rm()" onkeydown="qkey(event)" class="input">
           </div>
+          <div id="quick" class="quick" hidden></div>
           <div id="tabs" class="tabs"></div>
           <div id="grid"></div>
         </div>
@@ -74,8 +78,8 @@
               <span id="tbadge" class="tbadge" hidden></span>
             </div>
             <div style="display:flex;gap:6px">
-              <button class="sm" onclick="allParcel(true)" title="সব আইটেম পার্সেল করুন">সব পার্সেল</button>
-              <button class="sm" onclick="nb()">+ নতুন বিল</button>
+              <button class="btn btn-sm" onclick="allParcel(true)" title="সব আইটেম পার্সেল করুন">সব পার্সেল</button>
+              <button class="btn btn-sm" onclick="nb()">+ নতুন বিল</button>
             </div>
           </div>
           <div class="f">
@@ -84,13 +88,13 @@
           </div>
           <div id="cb" class="lns"></div>
           <div class="addc">
-            <input id="cn" placeholder="কাস্টম আইটেমের নাম">
-            <input id="cp" class="p" type="number" min="0" placeholder="দাম">
-            <button onclick="ac()">যোগ</button>
+            <input id="cn" placeholder="কাস্টম আইটেমের নাম" class="input">
+            <input id="cp" class="p input" type="number" min="0" placeholder="দাম">
+            <button class="btn" onclick="ac()">যোগ</button>
           </div>
           <div class="tot"><span>মোট</span><b id="tt">৳0</b></div>
-          <div id="bn" class="bn"></div>
-          <button class="pri go" onclick="pr()">সেভ ও প্রিন্ট</button>
+          <div id="bn" class="bn mu"></div>
+          <button class="btn btn-primary go" onclick="pr()">সেভ ও প্রিন্ট</button>
         </aside>
 
         <!-- Mobile Bottom Sheet Slip -->
@@ -104,8 +108,8 @@
                 <span id="tbadge-m" class="tbadge" hidden></span>
               </div>
               <div style="display:flex;gap:6px">
-                <button class="sm" onclick="allParcel(true)" title="সব আইটেম পার্সেল করুন">সব পার্সেল</button>
-                <button class="sm" onclick="nb()">+ নতুন বিল</button>
+                <button class="btn btn-sm" onclick="allParcel(true)" title="সব আইটেম পার্সেল করুন">সব পার্সেল</button>
+                <button class="btn btn-sm" onclick="nb()">+ নতুন বিল</button>
               </div>
             </div>
             <div class="f">
@@ -114,13 +118,13 @@
             </div>
             <div id="cb-m" class="lns"></div>
             <div class="addc">
-              <input id="cn-m" placeholder="কাস্টম আইটেমের নাম">
-              <input id="cp-m" class="p" type="number" min="0" placeholder="দাম">
-              <button onclick="ac()">যোগ</button>
+              <input id="cn-m" placeholder="কাস্টম আইটেমের নাম" class="input">
+              <input id="cp-m" class="p input" type="number" min="0" placeholder="দাম">
+              <button class="btn" onclick="ac()">যোগ</button>
             </div>
             <div class="tot"><span>মোট</span><b id="tt-m">৳0</b></div>
-            <div id="bn-m" class="bn"></div>
-            <button class="pri go" onclick="pr()">সেভ ও প্রিন্ট</button>
+            <div id="bn-m" class="bn mu"></div>
+            <button class="btn btn-primary go" onclick="pr()">সেভ ও প্রিন্ট</button>
           </div>
         </div>
         <button class="slip-sheet-trigger" id="slip-trigger" onclick="openSlipSheet()" aria-label="বিল স্লিপ খুলুন">
@@ -131,7 +135,7 @@
     </div>
 
     <!-- 2. WAITER ORDER ENTRY PAGE (MOBILE FRIENDLY) -->
-    <div id="pg-ord" class="wrap" hidden>
+    <div id="pg-ord" class="page" hidden>
       <h1>ওয়েটার অর্ডার এন্ট্রি</h1>
       <p class="mu">টেবিল নম্বর ও আপনার নাম বাছুন, আইটেম যোগ করে <b>ক্যাশে পাঠান</b> চাপুন।</p>
 
@@ -152,6 +156,7 @@
           <div class="mh">
             <input id="wq" placeholder="কোড বা খাবারের নাম লিখুন..." oninput="WQ=this.value;rwm()" onkeydown="wqkey(event)">
           </div>
+          <div id="wquick" class="quick" hidden></div>
           <div id="wtabs" class="tabs"></div>
           <div id="wgrid"></div>
         </div>
@@ -169,11 +174,13 @@
     </div>
 
     <!-- 3. ALL SALES PAGE -->
-    <div id="pg-hist" class="wrap" hidden>
-      <h1>সব বিক্রি</h1>
-      <p id="hs" class="mu"></p>
-      <div class="card" style="padding:0;overflow:auto">
-        <table>
+    <div id="pg-hist" class="page" hidden>
+      <div class="page-head">
+        <h1>সব বিক্রি</h1>
+        <p id="hs" class="mu"></p>
+      </div>
+      <div class="card table-wrap" style="padding:0">
+        <table class="tbl">
           <thead>
             <tr><th>বিল নং</th><th>সময়</th><th>টেবিল</th><th>ওয়েটার</th><th class="r">মোট</th><th></th></tr>
           </thead>
@@ -183,27 +190,29 @@
     </div>
 
     <!-- 4. WAITERS & BONUS REPORT PAGE -->
-    <div id="pg-wtr" class="wrap" hidden>
-      <h1>ওয়েটার</h1>
-      <p class="mu">ওয়েটার অ্যাকাউন্ট তৈরি করুন, ID ও PIN দিন/রিসেট করুন এবং প্রত্যেকের বিক্রি ও বোনাস দেখুন। পার্সেল আইটেমে বোনাস যোগ হয় না।</p>
+    <div id="pg-wtr" class="page" hidden>
+      <div class="page-head">
+        <h1>ওয়েটার</h1>
+        <p class="mu">ওয়েটার অ্যাকাউন্ট তৈরি করুন, ID ও PIN দিন/রিসেট করুন এবং প্রত্যেকের বিক্রি ও বোনাস দেখুন। পার্সেল আইটেমে বোনাস যোগ হয় না।</p>
+      </div>
       <div class="card frm">
-        <input id="wn" placeholder="নতুন ওয়েটারের নাম" onkeydown="if(event.key==='Enter')wadd()">
-        <button class="pri" onclick="wadd()">ওয়েটার যোগ করুন</button>
+        <input id="wn" placeholder="নতুন ওয়েটারের নাম" onkeydown="if(event.key==='Enter')wadd()" class="input">
+        <button class="btn btn-primary" onclick="wadd()">ওয়েটার যোগ করুন</button>
       </div>
       <div id="w-credential" class="card credential-card" hidden aria-live="polite">
         <div><small>ওয়েটারকে এই লগইন তথ্য দিন</small><b id="w-credential-name"></b></div>
         <div><small>ওয়েটার ID</small><b id="w-credential-id"></b></div>
         <div><small>PIN</small><b id="w-credential-pin"></b></div>
-        <button class="sm" onclick="hideWaiterCredential()">লুকান</button>
+        <button class="btn btn-sm" onclick="hideWaiterCredential()">লুকান</button>
       </div>
       <div class="card frm">
-        <label>থেকে</label><input id="rf" type="date" onchange="wp()">
-        <label>পর্যন্ত</label><input id="rt" type="date" onchange="wp()">
-        <button onclick="wp()">দেখুন</button>
+        <label>থেকে</label><input id="rf" type="date" onchange="wp()" class="input" style="max-width:160px">
+        <label>পর্যন্ত</label><input id="rt" type="date" onchange="wp()" class="input" style="max-width:160px">
+        <button class="btn" onclick="wp()">দেখুন</button>
       </div>
       <div id="ws" class="stats"></div>
-      <div class="card" style="padding:0;overflow:auto">
-        <table>
+      <div class="card table-wrap" style="padding:0">
+        <table class="tbl">
           <thead>
             <tr><th>ওয়েটার</th><th>ID</th><th>PIN</th><th>অবস্থা</th><th class="r">বিল</th><th class="r">বিক্রি</th><th class="r">বোনাস</th><th></th></tr>
           </thead>
@@ -213,9 +222,11 @@
       <div id="wdet"></div>
     </div>
 
-    <div id="pg-my" class="wrap" hidden>
-      <h1>আমার হিসাব</h1>
-      <p class="mu">আপনার পাঠানো অর্ডার, ক্যাশিয়ার-পরিশোধিত বিল ও বোনাসের হিসাব দেখুন।</p>
+    <div id="pg-my" class="page">
+      <div class="page-head">
+        <h1>আমার হিসাব</h1>
+        <p class="mu">আপনার পাঠানো অর্ডার, ক্যাশিয়ার-পরিশোধিত বিল ও বোনাসের হিসাব দেখুন।</p>
+      </div>
       <div class="card profile-card">
         <div><small>ওয়েটার প্রোফাইল</small><h2 id="my-name"></h2><span id="my-waiter-id" class="profile-badge"></span></div>
       </div>
@@ -235,7 +246,7 @@
     </div>
 
     <!-- 5. MENU MANAGEMENT PAGE -->
-    <div id="pg-menu" class="wrap" hidden>
+    <div id="pg-menu" class="page">
       <h1>মেনু</h1>
       <p class="mu">বাম পাশ থেকে ক্যাটাগরি বাছুন, তারপর তার ভেতরে আইটেম যোগ বা পরিবর্তন করুন।</p>
       <div id="npbox" class="alert" hidden></div>
