@@ -1,27 +1,28 @@
-/* =========================================================
-   Food Place — Billing / POS  ·  Red & Black theme
-   Single source of truth: tokens → base → shell → pages → mobile
-   ========================================================= */
+/* Food Place POS: shared navy-and-blue interface theme. */
 :root {
-    --ink: #121214;
-    --ink-2: #1c1c21;
-    --ink-3: #2b2b32;
-    --red: #d71920;
-    --red-d: #a60f18;
-    --red-l: #ff4b57;
-    --red-bg: #fdecee;
+    --ink: #172033;
+    --ink-2: #1e293b;
+    --ink-3: #334155;
+    --red: #315fe8;
+    --red-d: #244bc4;
+    --red-l: #6f8fff;
+    --red-bg: #edf2ff;
     --gold: #d99a2b;
-    --gold-bg: #fff6e3;
-    --ok: #1f8a4c;
-    --ok-bg: #e8f6ee;
-    --bg: #f4f2f0;
+    --gold-bg: #fff5dc;
+    --ok: #16834b;
+    --ok-bg: #e8f7ee;
+    --bg: #f4f7fb;
     --card: #fff;
-    --line: #e8e4df;
-    --mu: #77727a;
+    --line: #e2e8f0;
+    --mu: #64748b;
+    --navy: #111d35;
+    --soft: #f8fafc;
+    --danger: #c93737;
+    --danger-bg: #fff0ef;
     --r: 16px;
     --r-sm: 10px;
-    --sh: 0 1px 2px rgba(18, 18, 20, .05), 0 6px 18px rgba(18, 18, 20, .06);
-    --sh-lg: 0 24px 60px rgba(18, 18, 20, .3);
+    --sh: 0 2px 8px rgba(20, 38, 70, .05), 0 1px 2px rgba(20, 38, 70, .04);
+    --sh-lg: 0 24px 70px rgba(15, 29, 53, .2);
     --side: 252px;
     --hh: 104px;
     --bn: 72px;
@@ -43,7 +44,7 @@ body {
     margin: 0;
     background: var(--bg);
     color: var(--ink);
-    font: 15px/1.55 "Noto Sans Bengali", "Nirmala UI", system-ui, sans-serif;
+    font: 16px/1.55 "Noto Sans Bengali", "Nirmala UI", system-ui, sans-serif;
     letter-spacing: 0;
     -webkit-font-smoothing: antialiased
 }
@@ -119,7 +120,7 @@ select {
 input:focus,
 select:focus {
     border-color: var(--red);
-    box-shadow: 0 0 0 3px rgba(215, 25, 32, .14)
+    box-shadow: 0 0 0 3px rgba(49, 95, 232, .2)
 }
 
 input::placeholder {
@@ -174,23 +175,30 @@ button:focus-visible,
 }
 
 .pri {
-    background: linear-gradient(135deg, var(--red), var(--red-d));
-    border-color: var(--red-d);
+    background: var(--red);
+    border-color: var(--red);
     color: #fff;
     font-weight: 600;
-    box-shadow: 0 4px 12px rgba(215, 25, 32, .28)
+    box-shadow: 0 2px 5px rgba(49, 95, 232, .18)
 }
 
 .pri:hover {
     color: #fff;
-    filter: brightness(1.08)
+    background: var(--red-d);
+    border-color: var(--red-d)
 }
 
 .del {
-    color: var(--red);
+    color: var(--danger);
     font-size: 13px;
     padding: 4px 10px;
     min-height: 32px
+}
+
+.del:hover {
+    border-color: #f2c5c2;
+    background: var(--danger-bg);
+    color: var(--danger)
 }
 
 .sm {
@@ -270,27 +278,44 @@ button:focus-visible,
     min-height: 100dvh;
     display: grid;
     place-items: center;
-    padding: 24px 16px;
-    background: radial-gradient(60% 50% at 12% 8%, rgba(215, 25, 32, .5), transparent 70%), radial-gradient(50% 45% at 92% 96%, rgba(215, 25, 32, .28), transparent 70%), #0c0c0e
+    padding: calc(24px + var(--safe-t)) 16px calc(24px + var(--safe-b));
+    background: radial-gradient(900px 520px at 8% -8%, #d9e5ff 0, transparent 60%), radial-gradient(760px 480px at 108% 108%, #d8f0f7 0, transparent 55%), #f5f7fc
 }
 
 .login-card {
     width: min(100%, 420px);
-    padding: 34px 32px;
+    padding: 32px 28px 26px;
+    border: 1px solid rgba(226, 232, 240, .8);
     background: #fff;
-    border-radius: 22px;
-    border-top: 5px solid var(--red);
-    box-shadow: var(--sh-lg)
+    border-radius: 24px;
+    box-shadow: 0 28px 70px rgba(30, 58, 138, .14), var(--sh);
+    text-align: center
 }
 
 .login-mark {
-    font-size: 26px;
-    font-weight: 700;
-    color: var(--ink)
+    display: grid;
+    width: 68px;
+    height: 68px;
+    margin: 0 auto 10px;
+    place-items: center;
+    overflow: hidden;
+    border: 1px solid rgba(15, 29, 53, .1);
+    border-radius: 20px;
+    background: #fff;
+    box-shadow: 0 10px 25px rgba(15, 29, 53, .12)
 }
 
-.login-mark b {
-    color: var(--red)
+.login-mark img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain
+}
+
+.login-brand {
+    margin: 0;
+    color: var(--red);
+    font-size: 15px;
+    font-weight: 700
 }
 
 .login-card>p {
@@ -298,20 +323,21 @@ button:focus-visible,
 }
 
 .login-card h1 {
-    margin-top: 26px;
-    font-size: 24px;
+    margin-top: 8px;
+    font-size: 26px;
     color: var(--ink)
 }
 
 .login-card form {
-    margin-top: 14px
+    margin-top: 16px;
+    text-align: left
 }
 
 .login-modes {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 6px;
-    margin-top: 20px;
+    margin-top: 18px;
     padding: 5px;
     border-radius: 12px;
     background: var(--bg)
@@ -326,9 +352,9 @@ button:focus-visible,
 }
 
 .login-modes button.on {
-    border-color: var(--red);
+    border-color: transparent;
     background: #fff;
-    color: var(--red);
+    color: var(--ink);
     box-shadow: var(--sh)
 }
 
@@ -337,7 +363,9 @@ button:focus-visible,
 }
 
 .login-card .f input {
-    min-height: 46px
+    min-height: 50px;
+    border-radius: 12px;
+    background: #f9fbfd
 }
 
 .login-card small {
@@ -351,7 +379,7 @@ button:focus-visible,
 .login-error {
     min-height: 22px;
     margin: 4px 0 10px;
-    color: var(--red);
+    color: var(--danger);
     font-size: 13px
 }
 
@@ -387,14 +415,14 @@ button:focus-visible,
     align-items: center;
     gap: 4px 12px;
     padding: calc(8px + var(--safe-t)) 14px 8px;
-    background: var(--ink);
-    box-shadow: 0 2px 14px rgba(0, 0, 0, .25)
+    background: var(--navy);
+    box-shadow: 0 2px 14px rgba(15, 29, 53, .12)
 }
 
 .wm {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     color: #fff;
     font-size: 19px;
     font-weight: 700;
@@ -402,31 +430,40 @@ button:focus-visible,
     white-space: nowrap
 }
 
-.wm::before {
-    content: "ফু";
+.wm-mark {
     display: grid;
     place-items: center;
-    width: 36px;
-    height: 36px;
+    width: 42px;
+    height: 42px;
     flex: none;
-    border-radius: 11px;
-    background: linear-gradient(135deg, var(--red), var(--red-d));
-    font-size: 15px;
-    box-shadow: 0 0 0 2px rgba(255, 255, 255, .12)
+    padding: 3px;
+    overflow: hidden;
+    border-radius: 13px;
+    background: #fff
 }
 
-.wm b {
-    color: var(--red-l);
+.wm-mark img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain
+}
+
+.wm-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px
+}
+
+.wm-copy b {
+    color: #fff;
     font-weight: 700
 }
 
-.wm small {
+.wm-copy small {
     display: block;
-    margin-top: 2px;
-    font-size: 10.5px;
+    font-size: 12px;
     font-weight: 600;
-    letter-spacing: 0;
-    color: #a9a5b0
+    color: #a8b7d1
 }
 
 #app-header nav {
@@ -446,60 +483,92 @@ button:focus-visible,
 .nv {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 16px;
-    border-radius: 999px;
-    color: #c9c6cf;
+    gap: 11px;
+    padding: 9px 14px;
+    border-radius: 11px;
+    color: #b6c3d8;
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
-    background: rgba(255, 255, 255, .06);
+    background: transparent;
     transition: .15s
 }
 
 .nv:hover {
     color: #fff;
-    background: rgba(255, 255, 255, .12)
+    background: rgba(255, 255, 255, .08)
 }
 
 .nv.on {
-    background: linear-gradient(135deg, var(--red), var(--red-d));
+    background: var(--red);
     color: #fff;
-    box-shadow: 0 4px 14px rgba(215, 25, 32, .4)
+    box-shadow: 0 5px 16px rgba(10, 23, 54, .24)
+}
+
+.nv .nav-icon {
+    width: 19px;
+    height: 19px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round
 }
 
 .user-actions {
     display: flex;
-    align-items: center;
-    gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 9px;
     margin-left: auto;
     color: #fff;
     white-space: nowrap;
     font-size: 13.5px
 }
 
+.user-summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0
+}
+
+.user-avatar {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    flex: none;
+    place-items: center;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #315fe8, #32a6cf);
+    color: #fff;
+    font-weight: 700
+}
+
 .user-actions #who {
     font-weight: 600;
-    max-width: 140px;
+    max-width: 210px;
     overflow: hidden;
     text-overflow: ellipsis
 }
 
 .user-actions button {
+    min-height: 42px;
+    border-color: rgba(255, 255, 255, .15);
     background: transparent;
-    border-color: rgba(255, 255, 255, .25);
-    color: #fff;
-    padding: 4px 12px
+    color: #ffb4b0;
+    padding: 5px 12px
 }
 
 .user-actions button:hover {
-    background: var(--red);
-    border-color: var(--red);
+    background: rgba(220, 38, 38, .2);
+    border-color: rgba(255, 255, 255, .2);
     color: #fff
 }
 
 #clock {
-    color: #8f8b97;
+    color: #a8b7d1;
     font-size: 12.5px
 }
 
@@ -516,7 +585,7 @@ button:focus-visible,
     display: flex;
     align-items: center;
     gap: 14px;
-    color: var(--red)
+    color: var(--danger)
 }
 
 .wrap h1::after {
@@ -544,32 +613,20 @@ button:focus-visible,
         align-items: stretch;
         gap: 0;
         padding: 26px 14px 16px;
-        background: linear-gradient(180deg, #17171b, #0a0a0c);
+        background: var(--navy);
         box-shadow: none;
-        border-right: 1px solid #000;
+        border-right: 1px solid rgba(255, 255, 255, .08);
         overflow-y: auto
     }
 
     #app-header::before {
-        content: "";
-        position: absolute;
-        left: 0;
-        right: 0;
-        top: 0;
-        height: 4px;
-        background: linear-gradient(90deg, var(--red), var(--red-l))
+        display: none
     }
 
     .wm {
-        font-size: 22px;
-        padding: 0 6px 18px;
+        font-size: 20px;
+        padding: 0 4px 18px;
         border-bottom: 1px solid rgba(255, 255, 255, .1)
-    }
-
-    .wm::before {
-        width: 42px;
-        height: 42px;
-        font-size: 17px
     }
 
     #app-header nav {
@@ -577,36 +634,26 @@ button:focus-visible,
         flex: 1 1 auto;
         flex-direction: column;
         gap: 4px;
-        margin-top: 18px;
+        margin-top: 20px;
         overflow: visible
     }
 
     .nv {
-        border-radius: 12px;
-        padding: 12px 14px;
+        border-radius: 11px;
+        padding: 12px 13px;
         background: transparent
     }
 
     .nv::before {
-        content: "";
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: currentColor;
-        opacity: .45;
-        flex: none
-    }
-
-    .nv.on::before {
-        opacity: 1
+        display: none
     }
 
     .user-actions {
         flex-direction: column;
         align-items: stretch;
-        gap: 8px;
+        gap: 9px;
         margin: 0;
-        padding: 14px 6px 0;
+        padding: 14px 4px 0;
         border-top: 1px solid rgba(255, 255, 255, .1)
     }
 
@@ -655,7 +702,7 @@ button:focus-visible,
     min-height: 44px;
     padding-left: 42px;
     border-radius: 999px;
-    background: #faf8f6 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2377727a' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") no-repeat 14px center / 18px
+    background: var(--soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364758b' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") no-repeat 14px center / 18px
 }
 
 .tabs {
@@ -681,8 +728,8 @@ button:focus-visible,
     flex: none;
     padding: 6px 15px;
     border-radius: 999px;
-    background: #f4f2f0;
-    color: #4a464e;
+    background: var(--soft);
+    color: var(--ink-2);
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
@@ -697,7 +744,7 @@ button:focus-visible,
 .tabs a.on {
     background: var(--red);
     color: #fff;
-    box-shadow: 0 3px 10px rgba(215, 25, 32, .3)
+    box-shadow: 0 3px 10px rgba(49, 95, 232, .2)
 }
 
 .tabs small {
@@ -977,7 +1024,7 @@ button:focus-visible,
 .pb.on {
     background: var(--ink);
     border-color: var(--ink);
-    color: #ffcc66
+    color: #dce8ff
 }
 
 .emp {
@@ -1007,7 +1054,7 @@ button:focus-visible,
     align-items: center;
     padding: 8px 16px;
     border-radius: 12px;
-    background: linear-gradient(120deg, #121214 45%, #8f0f17);
+    background: linear-gradient(120deg, var(--navy), var(--red-d));
     color: #fff;
     font-weight: 600
 }
@@ -1449,7 +1496,7 @@ dialog::backdrop {
 }
 
 #toast.bad {
-    background: var(--red)
+    background: var(--danger)
 }
 
 #inv {
@@ -1521,6 +1568,46 @@ body:has(#app-main[hidden]) .bottom-nav {
 }
 
 @media (max-width: 1000px) {
+    :root {
+        --hh: 60px
+    }
+
+    #app-header {
+        flex-wrap: nowrap;
+        align-items: center;
+        padding: calc(8px + var(--safe-t)) 14px;
+        background: var(--navy)
+    }
+
+    #app-header nav {
+        display: none
+    }
+
+    .wm {
+        gap: 9px;
+        font-size: 16px
+    }
+
+    .wm-mark {
+        width: 36px;
+        height: 36px
+    }
+
+    .wm-copy small {
+        display: none
+    }
+
+    .user-actions {
+        flex-direction: row;
+        align-items: center;
+        gap: 8px;
+        margin-left: auto
+    }
+
+    .user-actions button {
+        width: auto
+    }
+
     #clock {
         display: none
     }
@@ -1579,7 +1666,7 @@ body:has(#app-main[hidden]) .bottom-nav {
         padding: 13px 18px;
         border: 0;
         border-radius: 14px;
-        background: linear-gradient(120deg, #121214 50%, #8f0f17);
+        background: linear-gradient(120deg, var(--navy), var(--red-d));
         color: #fff;
         box-shadow: 0 8px 22px rgba(0, 0, 0, .35);
         cursor: pointer;
@@ -1591,7 +1678,7 @@ body:has(#app-main[hidden]) .bottom-nav {
     }
 
     .slip-sheet-trigger b {
-        color: #ffcc66;
+        color: #dce8ff;
         font-size: 20px
     }
 
@@ -1610,14 +1697,14 @@ body:has(#app-main[hidden]) .bottom-nav {
         z-index: 30;
         padding: 13px 18px;
         border-radius: 14px;
-        background: linear-gradient(120deg, #121214 50%, #8f0f17);
+        background: linear-gradient(120deg, var(--navy), var(--red-d));
         color: #fff;
         box-shadow: 0 8px 22px rgba(0, 0, 0, .35);
         cursor: pointer
     }
 
     #wbar b {
-        color: #ffcc66;
+        color: #dce8ff;
         font-size: 18px
     }
 
@@ -1629,7 +1716,7 @@ body:has(#app-main[hidden]) .bottom-nav {
         bottom: calc(10px + var(--safe-b));
         z-index: 40;
         padding: 6px 4px;
-        background: var(--ink);
+        background: var(--navy);
         border-radius: 18px;
         box-shadow: 0 8px 30px rgba(0, 0, 0, .38)
     }
@@ -1708,7 +1795,7 @@ body:has(#app-main[hidden]) .bottom-nav {
         display: none
     }
 
-    .wm small {
+    .user-avatar {
         display: none
     }
 
@@ -1885,3 +1972,4 @@ body:has(#app-main[hidden]) .bottom-nav {
         font-weight: 600
     }
 }
+
