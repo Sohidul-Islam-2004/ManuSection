@@ -1,31 +1,215 @@
-const api = (u, m = 'GET', b) => fetch('/api' + u, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error || 'সমস্যা হয়েছে'); return d; });
+const api = (u, m = 'GET', b) => fetch('/api' + u, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then(async r => { const d = await r.json(); if (!r.ok) { if (r.status === 401 && u !== '/auth/login') showLogin('আপনার সেশন শেষ হয়েছে। আবার লগইন করুন।'); throw new Error(d.error || 'সমস্যা হয়েছে'); } return d; });
 const $ = id => document.getElementById(id);
 const e = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const T = n => '৳' + (Math.round(n * 100) / 100).toLocaleString('en-US'), dt = d => new Date(d).toLocaleString('en-GB');
 const iso = v => new Date(v + 'T00:00:00').toISOString();
+
 let MC = null, ED = null, DC = null;
-let M = [], W = [], CATS = [], sel = new Set(), cart = [], bill = null, dirty = true, Q = '', IO, H = [], WD = [], tm;
+let M = [], W = [], CATS = [], sel = new Set(), cart = [], bill = null, dirty = true, Q = '', IO, H = [], WD = [], tm, pollErrorShown = false;
+let OPEN = []; // Live open table orders from waiters
+let CURRENT_USER = null, pollTimer = null, clockTimer = null;
+
+// Waiter Order Page State
+let W_TBL = '', W_SEL = new Set(), WCART = [], WQ = '';
+const PRESET_TABLES = ['T-1', 'T-2', 'T-3', 'T-4', 'T-5', 'T-6', 'T-7', 'T-8', 'পার্সেল'];
+
 function toast(m, bad) { const t = $('toast'); t.textContent = m; t.className = 'on' + (bad ? ' bad' : ''); clearTimeout(tm); tm = setTimeout(() => t.className = '', 2600); }
 const G = f => async (...a) => { try { await f(...a); } catch (x) { toast(/E11000/.test(x.message) ? 'এই নামে আগেই আছে' : x.message, 1); } };
 
-const load = G(async () => { [M, W, CATS] = await Promise.all([api('/menu'), api('/waiters'), api('/categories')]); rm(); rw(); mp(); });
-function init() { $('rf').value = $('rt').value = new Date().toLocaleDateString('en-CA'); rc(); load(); }
-const PG = ['bill', 'hist', 'wtr', 'menu'];
-function go(p) {
+const load = G(async () => {
+  if (CURRENT_USER.role === 'cashier') {
+    [M, W, CATS, OPEN] = await Promise.all([api('/menu'), api('/waiters'), api('/categories'), api('/orders/open')]);
+  } else {
+    [M, CATS] = await Promise.all([api('/menu'), api('/categories')]);
+    W = []; OPEN = [];
+    W_SEL = new Set([CURRENT_USER.name]);
+  }
+  rm(); rw(); mp(); rlive(); rword();
+});
+
+function init() {
+  $('rf').value = $('rt').value = new Date().toLocaleDateString('en-CA');
+  $('my-from').value = $('my-to').value = new Date().toLocaleDateString('en-CA');
+  clockTimer = setInterval(() => { const c = $('clock'); if (c) c.textContent = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }); }, 1000);
+  // Poll open waiter orders every 5 seconds for Cashier
+  pollTimer = setInterval(async () => {
+    if (!CURRENT_USER || CURRENT_USER.role !== 'cashier' || $('pg-bill').hidden) return;
+    try {
+      OPEN = await api('/orders/open');
+      const o = bill && bill.status === 'open' && !dirty && !printing && OPEN.find(x => x._id === bill._id);
+      if (o && (o.rev || 0) !== (bill.rev || 0)) { ld(o); toast('টেবিল ' + o.tableNo + '-এ নতুন আইটেম এসেছে'); }
+      rlive();
+      pollErrorShown = false;
+    } catch (x) {
+      if (!pollErrorShown) toast('চলমান টেবিল আপডেট করা যায়নি: ' + x.message, 1);
+      pollErrorShown = true;
+    }
+  }, 5000);
+  rc();
+}
+
+function showLogin(message = '') {
+  CURRENT_USER = null;
+  clearInterval(clockTimer); clearInterval(pollTimer);
+  clockTimer = pollTimer = null;
+  $('login-screen').hidden = false;
+  $('app-header').hidden = true;
+  $('app-main').hidden = true;
+  $('bbar').hidden = true;
+  $('wbar').hidden = true;
+  $('login-error').textContent = message;
+  $('login-name').focus();
+}
+
+async function enterApp(user) {
+  CURRENT_USER = user;
+  $('login-screen').hidden = true;
+  $('app-header').hidden = false;
+  $('app-main').hidden = false;
+  $('who').textContent = user.role === 'cashier' ? user.name + ' · ক্যাশিয়ার' : user.name + ' · ওয়েটার';
+  ['n-bill', 'n-hist', 'n-wtr', 'n-menu'].forEach(id => { $(id).hidden = user.role !== 'cashier'; });
+  $('n-my').hidden = user.role !== 'waiter';
+  // Bottom nav visibility
+  document.querySelector('.bn-item[data-page="bill"]').hidden = user.role !== 'cashier';
+  document.querySelector('.bn-item[data-page="hist"]').hidden = user.role !== 'cashier';
+  document.querySelector('.bn-item[data-page="menu"]').hidden = user.role !== 'cashier';
+  document.querySelector('.bn-item[data-page="my"]').hidden = user.role !== 'waiter';
+  document.querySelector('.bn-item[data-page="ord"]').hidden = false; // Both roles can order
+  $('my-name').textContent = user.name;
+  cart = []; sel.clear(); bill = null; WCART = []; W_TBL = '';
+  W_SEL = user.role === 'waiter' ? new Set([user.name]) : new Set();
+  init();
+  await load();
+  go(user.role === 'cashier' ? 'bill' : 'my', false);
+}
+
+async function login(ev) {
+  ev.preventDefault();
+  const button = $('login-submit');
+  $('login-error').textContent = '';
+  button.disabled = true;
+  try {
+    const result = await api('/auth/login', 'POST', {
+      username: $('login-name').value.trim(),
+      password: $('login-password').value
+    });
+    $('login-password').value = '';
+    await enterApp(result.user);
+  } catch (x) {
+    $('login-error').textContent = x.message;
+  } finally { button.disabled = false; }
+  return false;
+}
+
+async function logout() {
+  try { await api('/auth/logout', 'POST', {}); }
+  catch (x) { toast(x.message, 1); }
+  showLogin('আপনি নিরাপদে লগআউট করেছেন।');
+}
+
+async function changePassword(ev) {
+  ev.preventDefault();
+  try {
+    await api('/auth/password', 'PUT', {
+      currentPassword: $('old-password').value,
+      newPassword: $('new-password').value
+    });
+    $('old-password').value = $('new-password').value = '';
+    toast('পাসওয়ার্ড পরিবর্তন হয়েছে');
+  } catch (x) { toast(x.message, 1); }
+  return false;
+}
+
+async function boot() {
+  try {
+    const result = await api('/auth/session');
+    if (result.user) await enterApp(result.user);
+    else showLogin();
+  } catch (x) {
+    showLogin(x.message);
+  }
+}
+
+const PG = ['bill', 'ord', 'hist', 'wtr', 'menu', 'my'];
+function go(p, refresh = true) {
   PG.forEach(x => { $('pg-' + x).hidden = x !== p; $('n-' + x).classList.toggle('on', x === p); });
-  document.querySelector('.mbar').hidden = p !== 'bill';
-  if (p === 'hist') hl(); if (p === 'wtr') wp(); if (p === 'menu') mp(); window.scrollTo(0, 0); return false;
+  $('bbar').hidden = p !== 'bill';
+  $('wbar').hidden = p !== 'ord';
+  // Update bottom nav
+  document.querySelectorAll('.bn-item').forEach(el => el.classList.toggle('on', el.dataset.page === p));
+  if (p === 'bill' && refresh) load();
+  if (p === 'ord') rword();
+  if (p === 'hist') hl();
+  if (p === 'wtr') wp();
+  if (p === 'menu') mp();
+  if (p === 'my') loadMySummary();
+  window.scrollTo(0, 0);
+  return false;
+}
+
+const loadMySummary = G(async () => {
+  if (!CURRENT_USER || CURRENT_USER.role !== 'waiter') return;
+  const query = new URLSearchParams({ from: $('my-from').value, to: $('my-to').value });
+  const report = await api('/my/summary?' + query.toString());
+  $('my-stats').innerHTML = `
+    <div class="st"><small>পরিশোধিত বিল</small><b>${report.paidCount}</b></div>
+    <div class="st"><small>মোট বিক্রি</small><b>${T(report.paidSales)}</b></div>
+    <div class="st"><small>আমার বোনাস</small><b>${T(report.bonus)}</b></div>
+    <div class="st"><small>চলমান অর্ডার</small><b>${report.openCount}টি · ${T(report.openTotal)}</b></div>`;
+  $('my-order-rows').innerHTML = report.orders.map(order => {
+    const paid = order.status === 'paid';
+    const detail = order.items.map(item => `${e(item.name)} × ${item.qty}${item.parcel ? ' (পার্সেল)' : ''}`).join(' · ');
+    return `<tr>
+      <td><span class="order-state ${paid ? 'paid' : ''}">${paid ? 'পরিশোধিত' : 'ক্যাশিয়ারের অপেক্ষায়'}</span></td>
+      <td><b>${order.no ? '#' + order.no : '—'}</b><small class="order-table">${e(order.tableNo || 'কাউন্টার')}</small><details><summary>আইটেম দেখুন</summary><small>${detail}</small></details></td>
+      <td>${dt(order.createdAt)}</td>
+      <td class="r"><b>${T(order.total)}</b></td>
+      <td class="r">${paid ? T(order.bonus) : '—'}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="5" class="mu pad">এই সময়ে আপনার কোনো অর্ডার নেই</td></tr>';
+});
+
+/* ---------- live open tables (Cashier) ---------- */
+function rlive() {
+  const bar = $('live-bar');
+  if (!OPEN.length) { bar.hidden = true; return; }
+  bar.hidden = false;
+  bar.innerHTML = `<b>চলমান টেবিল (${OPEN.length}):</b>` + OPEN.map(o => {
+    const active = bill && bill._id === o._id;
+    return `<button class="tchip ${active ? 'on' : ''}" onclick="loadTable('${o._id}')">${e(o.tableNo)} <small>${T(o.total)}</small></button>`;
+  }).join('');
+}
+
+function loadTable(id) {
+  const o = OPEN.find(x => x._id === id);
+  if (!o) return;
+  if (cart.length && dirty && (!bill || bill._id !== o._id)) {
+    if (!confirm('বর্তমান অর্ডারটি সেভ করা হয়নি। টেবিল ' + o.tableNo + ' লোড করবেন?')) return;
+  }
+  ld(o);
+  rlive();
+  toast('টেবিল ' + o.tableNo + ' লোড হয়েছে');
 }
 
 /* ---------- billing: menu ---------- */
+function matchItem(m, q) {
+  if (!q) return true;
+  const code = (m.code || '').toLowerCase();
+  const name = m.name.toLowerCase();
+  return code === q || code.startsWith(q) || name.includes(q);
+}
+
 function rm() {
-  const q = Q.toLowerCase(), L = c => M.map((m, i) => [m, i]).filter(([m]) => m.category === c && m.name.toLowerCase().includes(q)), cs = CATS.filter(c => L(c).length);
+  const q = Q.trim().toLowerCase();
+  const L = c => M.map((m, i) => [m, i]).filter(([m]) => m.category === c && matchItem(m, q));
+  const cs = CATS.filter(c => L(c).length);
   $('tabs').innerHTML = cs.map(c => `<a data-c="${e(c)}" onclick="return jc(this)">${e(c)}<small>${L(c).length}</small></a>`).join('');
   $('grid').innerHTML = cs.map(c => {
     const l = L(c), lab = l.reduce((a, [m]) => m.variants.length > a.length ? m.variants.map(v => v.label) : a, []);
     return `<section class="cat" data-c="${e(c)}"><h2>${e(c)}<small>${lab.length > 1 ? e(lab.join(' / ')) : ''}</small></h2><div class="its">` +
-      l.map(([m, i]) => `<div class="it"><span class="nm">${m.special ? '<em>★</em> ' : ''}${e(m.name)}</span><i></i><span class="pv">${m.variants.map((v, j) => `<button onclick="add(${i},${j})">${m.variants.length > 1 ? '<small>' + e(v.label) + '</small>' : ''}${v.price || '?'}</button>`).join('')}</span></div>`).join('') + '</div></section>';
+      l.map(([m, i]) => `<div class="it"><span class="nm">${m.code ? `<span class="icode">${e(m.code)}</span>` : ''}${m.special ? '<em>★</em> ' : ''}${e(m.name)}</span><i></i><span class="pv">${m.variants.map((v, j) => `<button onclick="add(${i},${j})">${m.variants.length > 1 ? '<small>' + e(v.label) + '</small>' : ''}${v.price || '?'}</button>`).join('')}</span></div>`).join('') + '</div></section>';
   }).join('') || '<p class="mu pad">কোনো আইটেম পাওয়া যায়নি</p>';
+
   IO && IO.disconnect();
   IO = new IntersectionObserver(es => es.forEach(x => {
     if (!x.isIntersecting) return;
@@ -34,9 +218,23 @@ function rm() {
   }), { rootMargin: '-140px 0px -70% 0px' });
   document.querySelectorAll('.cat').forEach(s => IO.observe(s));
 }
+
+function qkey(ev) {
+  if (ev.key !== 'Enter') return;
+  const q = Q.trim().toLowerCase();
+  if (!q) return;
+  const exact = M.findIndex(m => (m.code || '').toLowerCase() === q);
+  const idx = exact >= 0 ? exact : M.findIndex(m => matchItem(m, q));
+  if (idx >= 0) {
+    add(idx, 0);
+    $('q').value = Q = '';
+    rm();
+  }
+}
+
 function jc(a) { [...document.querySelectorAll('.cat')].find(s => s.dataset.c === a.dataset.c).scrollIntoView({ behavior: 'smooth' }); return false; }
 
-/* ---------- billing: waiters (select from existing) ---------- */
+/* ---------- billing: waiters ---------- */
 function rw() {
   $('wl').innerHTML = W.length ? W.map((w, i) => `<label><input type="checkbox" ${sel.has(w.name) ? 'checked' : ''} onchange="tw(${i})"><span>${e(w.name)}</span></label>`).join('')
     : '<a class="lk" onclick="return go(\'wtr\')">আগে ওয়েটার যোগ করুন →</a>';
@@ -44,82 +242,265 @@ function rw() {
 function tw(i) { const n = W[i].name; sel.has(n) ? sel.delete(n) : sel.add(n); ri(); }
 
 /* ---------- billing: cart ---------- */
-function add(i, j) {
+function add(i, j, isParcel = false) {
   const m = M[i], v = m.variants[j], n = m.name + (m.variants.length > 1 ? ' (' + v.label + ')' : '');
-  const f = cart.find(x => x.n === n && x.p === v.price);
-  f ? f.q++ : cart.push({ n, b: m.name, p: v.price, q: 1, sp: m.special });
+  const f = cart.find(x => x.n === n && x.p === v.price && !!x.pr === isParcel);
+  f ? f.q++ : cart.push({ n, b: m.name, p: v.price, q: 1, sp: m.special, pr: isParcel });
   rc();
 }
 function ac() {
-  const n = $('cn').value.trim(), p = +$('cp').value; if (!n) return;
+  const n = $('cn').value.trim(), p = Number($('cp').value);
+  if (!n) return toast('কাস্টম আইটেমের নাম লিখুন', 1);
+  if (!Number.isFinite(p) || p <= 0) return toast('সঠিক দাম লিখুন', 1);
   const known = M.find(m => m.name === n);
-  cart.push({ n, b: n, p, q: 1, sp: known ? known.special : false });
+  cart.push({ n, b: n, p, q: 1, sp: known ? known.special : false, pr: false });
   $('cn').value = $('cp').value = ''; rc();
 }
 function qy(i, d) { cart[i].q += d; if (cart[i].q < 1) cart.splice(i, 1); rc(); }
+function togParcel(i) { cart[i].pr = !cart[i].pr; rc(); }
+function allParcel(on) { if (!cart.length) return; cart.forEach(x => x.pr = on); rc(); }
+
 function rc() {
-  $('cb').innerHTML = cart.map((x, i) => `<div class="ln"><div class="lt"><span><button class="stb ${x.sp ? 'on' : ''}" title="★ স্পেশাল: ওয়েটার প্রতি পিসে ৫ টাকা পায়" onclick="sp(${i},${!x.sp})">★</button>${e(x.n)}</span><button class="x" onclick="cart.splice(${i},1);rc()" aria-label="সরান">×</button></div>
-<div class="lm"><span class="stp"><button onclick="qy(${i},-1)">−</button><b>${x.q}</b><button onclick="qy(${i},1)">+</button></span>×<input type="number" min="0" value="${x.p}" onchange="cart[${i}].p=+this.value;rc()"><b class="t">${T(x.p * x.q)}</b></div></div>`).join('') || '<div class="emp">মেনু থেকে দামে ট্যাপ করে আইটেম যোগ করুন</div>';
+  $('cb').innerHTML = cart.map((x, i) => `<div class="ln">
+    <div class="lt">
+      <span><button class="stb ${x.sp ? 'on' : ''}" title="★ স্পেশাল (পার্সেল না হলে ৫ টাকা বোনাস)" onclick="sp(${i},${!x.sp})">★</button>${e(x.n)}</span>
+      <span style="display:flex;align-items:center;gap:4px">
+        <button class="pb ${x.pr ? 'on' : ''}" onclick="togParcel(${i})">${x.pr ? '✓ পার্সেল' : 'পার্সেল'}</button>
+        <button class="x" onclick="cart.splice(${i},1);rc()" aria-label="সরান">×</button>
+      </span>
+    </div>
+    <div class="lm"><span class="stp"><button onclick="qy(${i},-1)">−</button><b>${x.q}</b><button onclick="qy(${i},1)">+</button></span>×<input type="number" min="0" value="${x.p}" onchange="cart[${i}].p=+this.value;rc()"><b class="t">${T(x.p * x.q)}</b></div>
+  </div>`).join('') || '<div class="emp">মেনু থেকে দামে ট্যাপ করে আইটেম যোগ করুন</div>';
   ri();
 }
+
 async function sp(i, on) {
   const b = cart[i].b;
   cart.forEach(x => { if (x.b === b) x.sp = on; }); M.forEach(m => { if (m.name === b) m.special = on; });
   rc(); rm(); try { await api('/items/special', 'PUT', { name: b, special: on }); } catch (x) { toast(x.message, 1); }
 }
+
 function calc() {
-  const t = cart.reduce((s, x) => s + x.p * x.q, 0), sq = cart.reduce((s, x) => s + (x.sp ? x.q : 0), 0);
-  const ot = cart.reduce((s, x) => s + (x.sp ? 0 : x.p * x.q), 0), bl = Math.floor(ot / 500);
-  return { t, sq, ot, bl, b: sq * 5 + bl * 5 };
+  const t = cart.reduce((s, x) => s + x.p * x.q, 0);
+  const prc = cart.reduce((s, x) => s + (x.pr ? x.p * x.q : 0), 0);
+  const sq = cart.reduce((s, x) => s + (!x.pr && x.sp ? x.q : 0), 0);
+  const ot = cart.reduce((s, x) => s + (!x.pr && !x.sp ? x.p * x.q : 0), 0);
+  const bl = Math.floor(ot / 500);
+  const b = sel.size ? (sq * 5 + bl * 5) : 0;
+  return { t, prc, sq, ot, bl, b };
 }
+
 function ri(d = true) {
   dirty = d;
   const k = calc(), ws = [...sel], n = cart.reduce((s, x) => s + x.q, 0);
-  $('ono').textContent = bill ? '#' + bill.no : '(নতুন)'; $('tt').textContent = T(k.t);
+  const onoText = bill && bill.no ? '#' + bill.no : '(নতুন)';
+  $('ono').textContent = onoText;
+  $('ono-m').textContent = onoText;
+  const tb = $('tbadge'), tbm = $('tbadge-m');
+  if (bill && bill.tableNo) { tb.hidden = false; tb.textContent = bill.tableNo; tbm.hidden = false; tbm.textContent = bill.tableNo; } else { tb.hidden = true; tbm.hidden = true; }
+
+  $('tt').textContent = T(k.t);
+  $('tt-m').textContent = T(k.t);
   $('mt').textContent = T(k.t); $('mn').textContent = n + ' আইটেম · বিল দেখুন';
-  $('bn').textContent = `ওয়েটার বোনাস ${T(k.b)}` + (ws.length ? ` · জনপ্রতি ${T(k.b / ws.length)} (${ws.length} জন)` : ' · ওয়েটার বাছুন') + ' — কাস্টমারের বিলে আসবে না';
+  const ptxt = k.prc > 0 ? ` · পার্সেল ${T(k.prc)} (বোনাস বাদে)` : '';
+  $('bn').textContent = `ওয়েটার বোনাস ${T(k.b)}` + (ws.length ? ` · জনপ্রতি ${T(k.b / ws.length)} (${ws.length} জন)` : ' · ওয়েটার বাছুন') + ptxt;
+  $('bn-m').textContent = $('bn').textContent;
+
+  // Update trigger button
+  $('slip-trigger-text').textContent = n ? n + ' আইটেম · বিল দেখুন' : 'বিল দেখুন';
+  $('slip-trigger-total').textContent = T(k.t);
+
   const when = new Date(bill ? bill.createdAt : Date.now());
-  const rows = cart.map(x => `<div class="li"><div>${e(x.n)}</div><div class="rw"><span>${x.q} × ${x.p}</span><span>${x.p * x.q}</span></div></div>`).join('');
-  $('inv').innerHTML = `<div class="hd"><div class="n1">FOOD PLACE</div><div class="n2">RESTAURANT &amp; PARTY CENTER</div><div class="ad">প্রধান সড়ক, কোনাপাড়া পাড়াডগাইর, ডেমরা, ঢাকা<br>01931-905088, 01991-660265</div></div>
-<div class="meta"><div class="rw"><b>বিল #${bill ? bill.no : '—'}</b><span>${when.toLocaleDateString('en-GB')} ${when.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</span></div><div>ওয়েটার: ${e(ws.join(', ') || '-')}</div></div>
+  const rows = cart.map(x => `<div class="li"><div>${e(x.n)}${x.pr ? ' [পার্সেল]' : ''}</div><div class="rw"><span>${x.q} × ${x.p}</span><span>${x.p * x.q}</span></div></div>`).join('');
+  const invHtml = `<div class="hd"><div class="n1">FOOD PLACE - RESTAURANT & PARTY CENTER</div><div class="ad">প্রধান সড়ক, কোনাপাড়া পাড়াডগাইর, ডেমরা, ঢাকা<br>01931-905088, 01991-660265</div></div>
+<div class="meta"><div class="rw"><b>বিল #${bill && bill.no ? bill.no : '—'}${bill && bill.tableNo ? ' (' + e(bill.tableNo) + ')' : ''}</b><span>${when.toLocaleDateString('en-GB')} ${when.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</span></div><div>ওয়েটার: ${e(ws.join(', ') || '-')}</div></div>
 <div class="rw th"><span>আইটেম (পিস × দাম)</span><span>টাকা</span></div>${rows}
-<div class="rw sum"><span>মোট পিস</span><span>${n}</span></div><div class="rw gt"><span>সর্বমোট</span><span>${T(k.t)}</span></div><div class="ft">ধন্যবাদ, আবার আসবেন!</div>`;
+<div class="rw"><span>মোট পিস</span><span>${n}</span></div>
+<div class="rw tot"><span>সর্বমোট</span><span>${T(k.t)}</span></div>
+<div class="ft">ধন্যবাদ, আবার আসবেন!</div>`;
+  $('inv').innerHTML = invHtml;
+
+  // Update mobile slip sheet cart
+  $('cb-m').innerHTML = cart.map((x, i) => `<div class="ln">
+    <div class="lt">
+      <span><button class="stb ${x.sp ? 'on' : ''}" title="★ স্পেশাল (পার্সেল না হলে ৫ টাকা বোনাস)" onclick="sp(${i},${!x.sp})">★</button>${e(x.n)}</span>
+      <span style="display:flex;align-items:center;gap:4px">
+        <button class="pb ${x.pr ? 'on' : ''}" onclick="togParcel(${i})">${x.pr ? '✓ পার্সেল' : 'পার্সেল'}</button>
+        <button class="x" onclick="cart.splice(${i},1);rc()" aria-label="সরান">×</button>
+      </span>
+    </div>
+    <div class="lm"><span class="stp"><button onclick="qy(${i},-1)">−</button><b>${x.q}</b><button onclick="qy(${i},1)">+</button></span>×<input type="number" min="0" value="${x.p}" onchange="cart[${i}].p=+this.value;rc()"><b class="t">${T(x.p * x.q)}</b></div>
+  </div>`).join('') || '<div class="emp">মেনু থেকে দামে ট্যাপ করে আইটেম যোগ করুন</div>';
+
+  // Update mobile waiter chips
+  updateMobileWaiterChips();
 }
+
+function updateMobileWaiterChips() {
+  const html = W.length ? W.map((w, i) => `<label><input type="checkbox" ${sel.has(w.name) ? 'checked' : ''} onchange="tw(${i}); rc()"><span>${e(w.name)}</span></label>`).join('')
+    : '<a class="lk" onclick="return go(\'wtr\')">আগে ওয়েটার যোগ করুন →</a>';
+  $('wl-m').innerHTML = html;
+}
+
+function openSlipSheet() {
+  $('slip-sheet').hidden = false;
+  requestAnimationFrame(() => $('slip-sheet').classList.add('open'));
+}
+
+function closeSlipSheet() {
+  $('slip-sheet').classList.remove('open');
+  setTimeout(() => $('slip-sheet').hidden = true, 300);
+}
+
+function toggleSlipSheet() {
+  if ($('slip-sheet').classList.contains('open')) closeSlipSheet();
+  else openSlipSheet();
+}
+
+
+let printing = false;
 async function pr() {
+  if (printing) return;
+  printing = true;
   try {
     if (!cart.length) return toast('আগে আইটেম যোগ করুন', 1);
-    if (!sel.size && !confirm('কোনো ওয়েটার বাছা হয়নি। তবুও সেভ করবেন?')) return;
-    if (dirty || !bill) {
-      const body = { waiters: [...sel], lines: cart.map(x => ({ name: x.n, price: x.p, qty: x.q, special: x.sp })) };
+    const free = cart.filter(x => !(x.p > 0));
+    if (free.length && !confirm('দাম ছাড়া আইটেম আছে: ' + free.map(x => x.n).join(', ') + '। তবুও সেভ করবেন?')) return;
+    const allAreParcel = cart.every(x => x.pr);
+    if (!sel.size && !allAreParcel && !confirm('কোনো ওয়েটার বাছা হয়নি। তবুও সেভ করবেন?')) return;
+    if (dirty || !bill || bill.status === 'open') {
+      const body = {
+        status: 'paid',
+        rev: bill ? bill.rev || 0 : undefined,
+        tableNo: bill ? bill.tableNo : '',
+        waiters: [...sel],
+        lines: cart.map(x => ({ name: x.n, price: x.p, qty: x.q, special: x.sp, parcel: !!x.pr }))
+      };
       bill = await api(bill ? '/bills/' + bill._id : '/bills', bill ? 'PUT' : 'POST', body);
       toast('বিল #' + bill.no + ' সেভ হয়েছে');
+      OPEN = await api('/orders/open');
+      rlive();
     }
     ri(false); window.print();
-  } catch (x) { toast(x.message, 1); }
+  } catch (x) {
+    toast(x.message, 1);
+    try { OPEN = await api('/orders/open'); rlive(); } catch (_) { /* the 5 second poll will retry */ }
+  } finally { printing = false; }
 }
+
 function nb() {
-  if (cart.length && !confirm('নতুন বিল শুরু করবেন? বর্তমান বিল মুছে যাবে (সেভ না করা থাকলে)।')) return;
-  cart = []; sel.clear(); bill = null; rw(); rc();
+  if (cart.length && dirty && !confirm('নতুন বিল শুরু করবেন? বর্তমান অসংরক্ষিত বিল মুছে যাবে।')) return;
+  cart = []; sel.clear(); bill = null; rw(); rc(); rlive();
 }
+
+/* ---------- WAITER ORDER ENTRY PAGE ---------- */
+function rword() {
+  $('wtables').innerHTML = PRESET_TABLES.map(t =>
+    `<label><input type="radio" name="wtbl" ${W_TBL === t ? 'checked' : ''} onchange="W_TBL='${t}';$('wtbl-in').value='';rword()"><span>${t}</span></label>`
+  ).join('');
+  $('wtbl-lbl').textContent = W_TBL || 'টেবিল বাছুন';
+  $('wwaiters').innerHTML = CURRENT_USER && CURRENT_USER.role === 'waiter'
+    ? `<label><input type="checkbox" checked disabled><span>${e(CURRENT_USER.name)}</span></label>`
+    : W.length ? W.map((w, i) =>
+    `<label><input type="checkbox" ${W_SEL.has(w.name) ? 'checked' : ''} onchange="wtw(${i})"><span>${e(w.name)}</span></label>`
+  ).join('') : 'আগে ওয়েটার পেজ থেকে নাম যোগ করুন';
+  rwm();
+  rwcart();
+}
+function wtw(i) { const n = W[i].name; W_SEL.has(n) ? W_SEL.delete(n) : W_SEL.add(n); }
+
+function rwm() {
+  const q = WQ.trim().toLowerCase();
+  const L = c => M.map((m, i) => [m, i]).filter(([m]) => m.category === c && matchItem(m, q));
+  const cs = CATS.filter(c => L(c).length);
+  $('wtabs').innerHTML = cs.map(c => `<a data-wc="${e(c)}" onclick="return wjc(this.dataset.wc)">${e(c)}<small>${L(c).length}</small></a>`).join('');
+  $('wgrid').innerHTML = cs.map(c => {
+    const l = L(c);
+    return `<section class="cat" data-wc="${e(c)}"><h2>${e(c)}</h2><div class="its">` +
+      l.map(([m, i]) => `<div class="it"><span class="nm">${m.code ? `<span class="icode">${e(m.code)}</span>` : ''}${m.special ? '<em>★</em> ' : ''}${e(m.name)}</span><i></i><span class="pv">${m.variants.map((v, j) => `<button onclick="waddItem(${i},${j})">${m.variants.length > 1 ? '<small>' + e(v.label) + '</small>' : ''}${v.price || '?'}</button>`).join('')}</span></div>`).join('') + '</div></section>';
+  }).join('') || '<p class="mu pad">কোনো আইটেম পাওয়া যায়নি</p>';
+}
+function wjc(c) { const el = [...document.querySelectorAll('[data-wc]')].find(x => x.dataset.wc === c); if (el) el.scrollIntoView({ behavior: 'smooth' }); return false; }
+function wqkey(ev) {
+  if (ev.key !== 'Enter') return;
+  const q = WQ.trim().toLowerCase();
+  if (!q) return;
+  const exact = M.findIndex(m => (m.code || '').toLowerCase() === q);
+  const idx = exact >= 0 ? exact : M.findIndex(m => matchItem(m, q));
+  if (idx >= 0 && M[idx].variants.length) {
+    waddItem(idx, 0);
+    $('wq').value = WQ = '';
+    rwm();
+  }
+}
+function waddItem(i, j) {
+  const m = M[i], v = m.variants[j], n = m.name + (m.variants.length > 1 ? ' (' + v.label + ')' : '');
+  const f = WCART.find(x => x.n === n && x.p === v.price && !x.pr);
+  f ? f.q++ : WCART.push({ n, p: v.price, q: 1, sp: m.special, pr: false });
+  rwcart();
+  toast(n + ' যোগ হয়েছে');
+}
+function rwcart() {
+  $('wtbl-lbl').textContent = W_TBL || 'টেবিল বাছুন';
+  $('wcb').innerHTML = WCART.map((x, i) => `<div class="ln">
+    <div class="lt">
+      <span>${e(x.n)}</span>
+      <span style="display:flex;gap:4px">
+        <button class="pb ${x.pr ? 'on' : ''}" onclick="WCART[${i}].pr=!WCART[${i}].pr;rwcart()">${x.pr ? '✓ পার্সেল' : 'পার্সেল'}</button>
+        <button class="x" onclick="WCART.splice(${i},1);rwcart()">×</button>
+      </span>
+    </div>
+    <div class="lm"><span class="stp"><button onclick="WCART[${i}].q--;if(WCART[${i}].q<1)WCART.splice(${i},1);rwcart()">−</button><b>${x.q}</b><button onclick="WCART[${i}].q++;rwcart()">+</button></span>× <span>${x.p}</span><b class="t">${T(x.p * x.q)}</b></div>
+  </div>`).join('') || '<div class="emp">বাম পাশ থেকে খাবারের দামে ট্যাপ করুন</div>';
+  $('wtt').textContent = T(WCART.reduce((s, x) => s + x.p * x.q, 0));
+  $('wmt').textContent = $('wtt').textContent;
+  $('wmn').textContent = WCART.reduce((s, x) => s + x.q, 0) + ' আইটেম · অর্ডার দেখুন';
+}
+function wclear() { WCART = []; rwcart(); }
+
+let sending = false;
+const wsend = G(async () => {
+  if (sending) return;
+  if (!W_TBL) throw new Error('আগে টেবিল নম্বর বাছুন');
+  if (!WCART.length) throw new Error('অর্ডারে কোনো আইটেম নেই');
+  sending = true;
+  try {
+    await api('/orders/table', 'POST', {
+      tableNo: W_TBL,
+      waiters: [...W_SEL],
+      lines: WCART.map(x => ({ name: x.n, price: x.p, qty: x.q, special: x.sp, parcel: !!x.pr }))
+    });
+  } finally { sending = false; }
+  toast(W_TBL + '-এর অর্ডার ক্যাশে পাঠানো হয়েছে!');
+  WCART = [];
+  rwcart();
+  if (CURRENT_USER.role === 'cashier') {
+    OPEN = await api('/orders/open');
+    rlive();
+  } else {
+    await loadMySummary();
+  }
+});
 
 /* ---------- all sales ---------- */
 const hl = G(async () => {
-  const [b, s] = await Promise.all([api('/bills'), api('/reports/bonus')]); H = b;
+  const [b, s] = await Promise.all([api('/bills'), api('/reports/bonus?from=' + iso(new Date().toLocaleDateString('en-CA')))]); H = b;
   $('hs').textContent = `আজ ${s.bills}টি বিল · মোট ${T(s.sales)} — সব বিল এখানে জমা থাকে (সর্বশেষ ১০০টি)`;
-  $('hb').innerHTML = H.map((x, i) => `<tr><td><b>#${x.no}</b></td><td>${dt(x.createdAt)}</td><td>${e(x.waiters.join(', ') || '-')}</td><td class="r"><b>${T(x.total)}</b></td><td class="r nw"><button class="sm" onclick="hp(${i})">প্রিন্ট</button> <button class="sm" onclick="he(${i})">এডিট</button> <button class="del" onclick="hd(${i})">মুছুন</button></td></tr>`).join('') || '<tr><td colspan="5" class="mu pad">এখনো কোনো বিল নেই</td></tr>';
+  $('hb').innerHTML = H.map((x, i) => `<tr><td><b>#${x.no}</b></td><td>${dt(x.createdAt)}</td><td>${e(x.tableNo || '-')}</td><td>${e(x.waiters.join(', ') || '-')}</td><td class="r"><b>${T(x.total)}</b></td><td class="r nw"><button class="sm" onclick="hp(${i})">প্রিন্ট</button> <button class="sm" onclick="he(${i})">এডিট</button> <button class="del" onclick="hd(${i})">মুছুন</button></td></tr>`).join('') || '<tr><td colspan="6" class="mu pad">এখনো কোনো বিল নেই</td></tr>';
 });
 function ld(b) {
-  cart = b.lines.map(l => ({ n: l.name, b: l.name.replace(/ \([^)]*\)$/, ''), p: l.price, q: l.qty, sp: l.special }));
+  cart = b.lines.map(l => ({ n: l.name, b: l.name.replace(/ \([^)]*\)$/, ''), p: l.price, q: l.qty, sp: l.special, pr: !!l.parcel }));
   sel = new Set(b.waiters); bill = b; rw(); rc(); ri(false);
 }
-function hp(i) { ld(H[i]); go('bill'); setTimeout(() => window.print(), 150); }
-function he(i) { ld(H[i]); go('bill'); }
+const canLeave = () => !cart.length || !dirty || confirm('বর্তমান অর্ডারটি সেভ করা হয়নি। বাদ দিয়ে পুরনো বিল খুলবেন?');
+function hp(i) { if (!canLeave()) return; ld(H[i]); go('bill'); setTimeout(() => window.print(), 150); }
+function he(i) { if (!canLeave()) return; ld(H[i]); go('bill'); }
 
 const hd = G(async i => {
   const x = H[i];
   if (!confirm(`বিল #${x.no} (${T(x.total)}) মুছবেন? এটা আর ফেরত আনা যাবে না।`)) return;
   await api('/bills/' + x._id, 'DELETE');
-  if (bill && bill._id === x._id) { cart = []; sel.clear(); bill = null; rw(); rc(); } // it was open in the order box
+  if (bill && bill._id === x._id) { cart = []; sel.clear(); bill = null; rw(); rc(); }
   await hl(); toast('বিল #' + x.no + ' মোছা হয়েছে');
 });
 
@@ -129,18 +510,30 @@ const wp = G(async () => {
   const by = Object.fromEntries(r.waiters.map(w => [w.name, w]));
   WD = W.map(w => ({ bonus: 0, sales: 0, bills: [], ...(by[w.name] || {}), name: w.name, id: w._id }));
   $('ws').innerHTML = `<div class="st"><small>মোট বিক্রি</small><b>${T(r.totalSales)}</b></div><div class="st"><small>বিল সংখ্যা</small><b>${r.bills}</b></div><div class="st"><small>মোট ওয়েটার বোনাস</small><b>${T(WD.reduce((s, w) => s + w.bonus, 0))}</b></div>`;
-  $('wt').innerHTML = WD.map(w => `<tr><td><b>${e(w.name)}</b></td><td class="r">${w.bills.length}</td><td class="r">${T(w.sales)}</td><td class="r"><b class="bon">${T(w.bonus)}</b></td><td class="r nw"><button class="sm" onclick="wd('${w.id}')">বিস্তারিত</button> <button class="del" onclick="wdel('${w.id}')">মুছুন</button></td></tr>`).join('') || '<tr><td colspan="5" class="mu pad">কোনো ওয়েটার নেই — ওপরে নাম লিখে যোগ করুন</td></tr>';
+  $('wt').innerHTML = WD.map(w => `<tr><td><b>${e(w.name)}</b></td><td class="r">${w.bills.length}</td><td class="r">${T(w.sales)}</td><td class="r"><b class="bon">${T(w.bonus)}</b></td><td class="r nw"><button class="sm" onclick="wd('${w.id}')">বিস্তারিত</button> <button class="sm" onclick="wsetpass('${w.id}')">পাসওয়ার্ড সেট</button> <button class="del" onclick="wdel('${w.id}')">মুছুন</button></td></tr>`).join('') || '<tr><td colspan="5" class="mu pad">কোনো ওয়েটার নেই — ওপরে নাম লিখে যোগ করুন</td></tr>';
   $('wdet').innerHTML = '';
 });
 function wd(id) {
   const w = WD.find(x => x.id === id);
   $('wdet').innerHTML = `<div class="card" style="padding:0"><div style="padding:14px 16px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><h3 style="margin:0">${e(w.name)} — বিক্রির তালিকা</h3><span>মোট বোনাস: <b class="bon">${T(w.bonus)}</b> · ${w.bills.length}টি বিল</span></div><div style="overflow:auto"><table><thead><tr><th>বিল</th><th>সময়</th><th class="r">বিল মোট</th><th class="r">তার বোনাস</th></tr></thead><tbody>` +
-    (w.bills.map(b => `<tr><td>#${b.no}</td><td>${dt(b.at)}</td><td class="r">${T(b.total)}</td><td class="r"><b>${T(b.share)}</b>${b.with > 1 ? ` <span class="mu">(${b.with} জনে ভাগ)</span>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="mu pad">এই সময়ে কোনো বিক্রি নেই</td></tr>') + '</tbody></table></div></div>';
+    (w.bills.map(b => `<tr><td>#${b.no}</td><td>${dt(b.at)}</td><td class="r">${T(b.total)}</td><td class="r"><b>${T(b.share)}</b>${b.with > 1 ? ` (${b.with} জনে ভাগ)` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="mu pad">এই সময়ে কোনো বিক্রি নেই</td></tr>') + `</tbody></table></div></div>`;
   $('wdet').scrollIntoView({ behavior: 'smooth' });
 }
 const wadd = G(async () => {
-  const n = $('wn').value.trim(); if (!n) return;
-  await api('/waiters', 'POST', { name: n }); $('wn').value = ''; await load(); await wp(); toast('ওয়েটার যোগ হয়েছে');
+  const n = $('wn').value.trim(), password = $('wpw').value;
+  if (!n) throw new Error('ওয়েটারের নাম দিন');
+  if (password.length < 6) throw new Error('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে');
+  await api('/waiters', 'POST', { name: n, password });
+  $('wn').value = $('wpw').value = '';
+  await load(); await wp(); toast('ওয়েটার অ্যাকাউন্ট তৈরি হয়েছে');
+});
+const wsetpass = G(async id => {
+  const waiter = W.find(x => x._id === id);
+  const password = prompt(waiter.name + '–এর নতুন পাসওয়ার্ড লিখুন (কমপক্ষে ৬ অক্ষর)');
+  if (password === null) return;
+  if (password.length < 6) throw new Error('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে');
+  await api('/waiters/' + id + '/password', 'PUT', { password });
+  toast('ওয়েটার লগইন পাসওয়ার্ড সেট হয়েছে');
 });
 const wdel = G(async id => {
   const w = WD.find(x => x.id === id); if (!confirm(w.name + ' কে তালিকা থেকে মুছবেন? (আগের বিল ঠিক থাকবে)')) return;
@@ -150,64 +543,70 @@ const wdel = G(async id => {
 /* ---------- menu management ---------- */
 const noPrice = m => !m.variants.length || m.variants.some(v => !(v.price > 0));
 const count = c => M.filter(m => m.category === c).length;
+
 function mp() {
   if (MC !== null && !CATS.includes(MC)) MC = null;
   const q = $('mq').value.trim().toLowerCase(), missing = M.filter(noPrice);
   $('npbox').hidden = !missing.length;
   $('npbox').innerHTML = `<b>${missing.length}টি আইটেমের দাম নেই</b><div>${missing.map(m => `<button onclick="iform('${m._id}')">${e(m.name)}<span>দাম দিন</span></button>`).join('')}</div>`;
   $('cs').innerHTML = [`<button class="${MC === null ? 'on' : ''}" onclick="pick(-1)"><span>সব আইটেম</span><small>${M.length}</small></button>`,
-    ...CATS.map((c, i) => `<button class="${MC === c ? 'on' : ''}" onclick="pick(${i})"><span>${e(c)}</span><small>${count(c)}</small></button>`)].join('');
+  ...CATS.map((c, i) => `<button class="${MC === c ? 'on' : ''}" onclick="pick(${i})"><span>${e(c)}</span><small>${count(c)}</small></button>`)].join('');
   $('mtitle').textContent = q ? 'খোঁজার ফলাফল' : MC === null ? 'সব আইটেম' : MC;
   $('cdel').hidden = MC === null || !!q;
-  const show = M.filter(m => q ? (m.name + ' ' + m.category).toLowerCase().includes(q) : MC === null || m.category === MC);
+  const show = M.filter(m => q ? (m.code + ' ' + m.name + ' ' + m.category).toLowerCase().includes(q) : MC === null || m.category === MC);
   const cs = CATS.filter(c => show.some(m => m.category === c) || (!q && (MC === c || MC === null)));
   $('pt').innerHTML = cs.map(c => {
     const l = show.filter(m => m.category === c);
     return `<div class="grp"><h4>${e(c)}<small>${l.length}টি</small></h4>` + (l.map(m =>
-      `<div class="mi"><span class="nm">${e(m.name)}</span><i></i><span class="pr">${m.variants.map(v => `<span class="${v.price > 0 ? '' : 'np'}">${m.variants.length > 1 ? '<small>' + e(v.label) + '</small>' : ''}${v.price > 0 ? v.price : 'দাম নেই'}</span>`).join('')}</span>
-<span class="acts"><button class="stb ${m.special ? 'on' : ''}" title="স্পেশাল" aria-pressed="${!!m.special}" onclick="spm('${m._id}')">★</button><button class="sm" onclick="iform('${m._id}')">এডিট</button><button class="del" onclick="idel('${m._id}')">মুছুন</button></span></div>`).join('')
-      || '<p class="mu pad">এই ক্যাটাগরিতে এখনো আইটেম নেই — "+ নতুন আইটেম" চাপুন</p>') + '</div>';
+      `<div class="mi"><span class="nm">${m.code ? `<span class="icode">${e(m.code)}</span>` : ''}${e(m.name)}</span><i></i><span class="pr">${m.variants.map(v => `<span class="${v.price > 0 ? '' : 'np'}">${m.variants.length > 1 ? '<small>' + e(v.label) + '</small>' : ''}<b>${v.price > 0 ? v.price : 'দাম নেই'}</b></span>`).join('')}</span> <span class="acts"><button class="stb ${m.special ? 'on' : ''}" title="স্পেশাল" aria-pressed="${!!m.special}" onclick="spm('${m._id}')">★</button><button class="sm" onclick="iform('${m._id}')">এডিট</button><button class="del" onclick="idel('${m._id}')">মুছুন</button></span></div>`).join('')
+      || '<p class="mu pad">এই ক্যাটাগরিতে এখনো আইটেম নেই — "+ নতুন আইটেম" চাপুন</p>') + `</div>`;
   }).join('') || '<p class="mu pad">কোনো আইটেম পাওয়া যায়নি</p>';
 }
+
 function pick(i) { MC = i < 0 ? null : CATS[i]; $('mq').value = ''; fclose(); mp(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
 
-/* item form (add + edit) */
 function vr(label = '', price = '') {
-  $('vrows').insertAdjacentHTML('beforeend', '<div class="vrw"><input class="vl" placeholder="সাইজ (যেমন Half, Full, 1:2)"><input class="vp" type="number" min="1" inputmode="decimal" placeholder="দাম"><button class="x" title="সাইজ সরান" onclick="vdel(this)">×</button></div>');
+  $('vrows').insertAdjacentHTML('beforeend', `<div class="vrw"><input class="vl" placeholder="সাইজ (যেমন হাফ/ফুল)" value="${e(label)}"><input class="vp" type="number" min="0" placeholder="দাম" value="${price}"><button class="del" onclick="vdel(this)">×</button></div>`);
   const r = $('vrows').lastElementChild; r.querySelector('.vl').value = label; r.querySelector('.vp').value = price;
 }
 function vdel(b) { b.parentElement.remove(); if (!$('vrows').children.length) vr(); }
+
 function iform(id) {
   if (!CATS.length) return toast('আগে একটি ক্যাটাগরি যোগ করুন', 1);
   const m = M.find(x => x._id === id); ED = m ? m._id : null;
   $('pc').innerHTML = CATS.map(c => `<option>${e(c)}</option>`).join('');
   $('pc').value = m ? m.category : MC !== null ? MC : CATS[0];
+  $('pcode').value = m && m.code ? m.code : '';
   $('pn').value = m ? m.name : ''; $('ps').checked = !!(m && m.special); $('vrows').innerHTML = '';
   m && m.variants.length ? m.variants.forEach(v => vr(m.variants.length > 1 ? v.label : v.label === 'Full' ? '' : v.label, v.price || '')) : vr();
   $('ft').textContent = m ? 'আইটেম পরিবর্তন' : 'নতুন আইটেম'; $('fs').textContent = m ? 'পরিবর্তন সেভ করুন' : 'আইটেম যোগ করুন';
   $('fm').hidden = false; $('fm').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('pn').focus({ preventScroll: true });
 }
 function fclose() { $('fm').hidden = true; ED = null; }
+
 let saving = false;
 const padd = G(async () => {
   if (saving) return;
+  const code = $('pcode').value.trim();
   const name = $('pn').value.trim(), category = $('pc').value;
   const rows = [...document.querySelectorAll('.vrw')].map(r => ({ label: r.querySelector('.vl').value.trim(), price: r.querySelector('.vp').value })).filter(v => v.label || v.price !== '');
   if (!name) throw new Error('আইটেমের নাম দিন');
   if (!rows.length || rows.some(v => !(+v.price > 0))) throw new Error('প্রতিটি সাইজের সঠিক দাম দিন');
-  const body = { name, category, special: $('ps').checked, variants: rows.map(v => ({ label: v.label || 'Full', price: +v.price })) };
+  const body = { code, name, category, special: $('ps').checked, variants: rows.map(v => ({ label: v.label || 'Full', price: +v.price })) };
   const editing = ED;
   saving = true;
   try { await api(editing ? '/items/' + editing : '/items', editing ? 'PUT' : 'POST', body); } finally { saving = false; }
   MC = category; $('mq').value = ''; await load();
-  if (editing) fclose(); else { $('pn').value = ''; $('ps').checked = false; $('vrows').innerHTML = ''; vr(); $('pc').value = category; $('pn').focus(); }
+  if (editing) fclose(); else { $('pcode').value = ''; $('pn').value = ''; $('ps').checked = false; $('vrows').innerHTML = ''; vr(); $('pc').value = category; $('pn').focus(); }
   toast(editing ? 'আইটেম আপডেট হয়েছে' : name + ' যোগ হয়েছে');
 });
+
 const spm = G(async id => {
   const m = M.find(x => x._id === id), on = !m.special;
   await api('/items/special', 'PUT', { name: m.name, special: on });
   M.forEach(x => { if (x.name === m.name) x.special = on; }); rm(); mp();
 });
+
 const idel = G(async id => {
   const m = M.find(x => x._id === id); if (!confirm(m.name + ' মেনু থেকে মুছবেন?')) return;
   await api('/items/' + id, 'DELETE'); if (ED === id) fclose(); await load(); toast('আইটেম মোছা হয়েছে');
@@ -218,10 +617,12 @@ const cadd = G(async () => {
   const name = $('cn2').value.trim(); if (!name) throw new Error('ক্যাটাগরির নাম দিন');
   await api('/categories', 'POST', { name }); $('cn2').value = ''; MC = name; $('mq').value = ''; fclose(); await load(); toast('ক্যাটাগরি যোগ হয়েছে');
 });
+
 async function cremove(query) {
   await api('/categories?' + new URLSearchParams({ name: DC, ...query }), 'DELETE');
   $('dlg').close(); MC = null; fclose(); await load(); toast('ক্যাটাগরি মোছা হয়েছে');
 }
+
 const cdl = G(async () => {
   DC = MC; const n = count(DC);
   if (!n) { if (confirm(DC + ' ক্যাটাগরি মুছবেন?')) await cremove({}); return; }
@@ -230,8 +631,10 @@ const cdl = G(async () => {
   $('dmv').innerHTML = others.map(c => `<option>${e(c)}</option>`).join('');
   $('dmv').closest('.f').hidden = !others.length; $('dlg').showModal();
 });
+
 const cdgo = G(async withItems => {
   if (withItems && !confirm(`${DC} ও এর ${count(DC)}টি আইটেম স্থায়ীভাবে মুছবেন?`)) return;
   await cremove(withItems ? { withItems: 1 } : { moveTo: $('dmv').value });
 });
-init();
+
+boot();
