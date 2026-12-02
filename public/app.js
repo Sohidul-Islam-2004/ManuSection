@@ -93,6 +93,7 @@ async function enterApp(user) {
   $('app-header').hidden = false;
   $('app-main').hidden = false;
   $('who').textContent = user.role === 'cashier' ? user.name + ' · ক্যাশিয়ার' : user.name + ' · ওয়েটার';
+  $('who-avatar').textContent = user.name.trim().charAt(0) || '•';
   ['n-bill', 'n-hist', 'n-wtr', 'n-menu'].forEach(id => { $(id).hidden = user.role !== 'cashier'; });
   $('n-my').hidden = user.role !== 'waiter';
   // Bottom nav visibility

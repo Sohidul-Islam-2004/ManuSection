@@ -3,15 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#111d35">
   <title>ফুড প্লেস রেস্টুরেন্ট ও পার্টি সেন্টার</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="logo.jpg" type="image/jpeg">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <section id="login-screen" class="login-screen">
     <div class="login-card">
-      <div class="login-mark">ফুড <b>প্লেস</b></div>
+      <div class="login-mark"><img src="logo.jpg" alt="ফুড প্লেস লোগো"></div>
+      <p class="login-brand">ফুড প্লেস</p>
       <p class="mu">রেস্টুরেন্ট অর্ডার ও বিলিং সিস্টেম</p>
       <h1>লগইন করুন</h1>
       <div class="login-modes" role="group" aria-label="লগইন ধরন">
@@ -29,16 +32,22 @@
   </section>
 
   <header id="app-header" hidden>
-    <div class="wm">ফুড <b>প্লেস</b><small>রেস্টুরেন্ট ও পার্টি সেন্টার</small></div>
+    <div class="wm">
+      <span class="wm-mark"><img src="logo.jpg" alt=""></span>
+      <span class="wm-copy"><b>ফুড প্লেস</b><small>রেস্টুরেন্ট ও পার্টি সেন্টার</small></span>
+    </div>
     <nav>
-      <a id="n-bill" class="nv on" onclick="return go('bill')">বিলিং (ক্যাশ)</a>
-      <a id="n-ord" class="nv" onclick="return go('ord')">ওয়েটার অর্ডার</a>
-      <a id="n-my" class="nv" onclick="return go('my')">আমার হিসাব</a>
-      <a id="n-hist" class="nv" onclick="return go('hist')">সব বিক্রি</a>
-      <a id="n-wtr" class="nv" onclick="return go('wtr')">ওয়েটার</a>
-      <a id="n-menu" class="nv" onclick="return go('menu')">মেনু</a>
+      <a id="n-bill" class="nv on" onclick="return go('bill')"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3-2-4 2-4-2-3 2V3Z"></path><path d="M8 8h8M8 12h8M8 16h4"></path></svg><span>বিলিং (ক্যাশ)</span></a>
+      <a id="n-ord" class="nv" onclick="return go('ord')"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18l-2 12H5L3 8Z"></path><path d="M8 8l4-5 4 5M8 13h8"></path></svg><span>ওয়েটার অর্ডার</span></a>
+      <a id="n-my" class="nv" onclick="return go('my')"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg><span>আমার হিসাব</span></a>
+      <a id="n-hist" class="nv" onclick="return go('hist')"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h17"></path><path d="m7 15 4-4 3 2 6-7"></path></svg><span>সব বিক্রি</span></a>
+      <a id="n-wtr" class="nv" onclick="return go('wtr')"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"></circle><path d="M3 20v-1a6 6 0 0 1 12 0v1M16 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 5v1"></path></svg><span>ওয়েটার</span></a>
+      <a id="n-menu" class="nv" onclick="return go('menu')"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"></rect><rect x="14" y="4" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg><span>মেনু</span></a>
     </nav>
-    <div class="user-actions"><span id="who"></span><button class="sm" onclick="logout()">লগআউট</button><span id="clock"></span></div>
+    <div class="user-actions">
+      <div class="user-summary"><span id="who-avatar" class="user-avatar" aria-hidden="true"></span><span id="who"></span></div>
+      <button class="sm" onclick="logout()">লগআউট</button><span id="clock"></span>
+    </div>
   </header>
 
   <main id="app-main" hidden>
