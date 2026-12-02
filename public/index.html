@@ -14,13 +14,17 @@
       <div class="login-mark">ফুড <b>প্লেস</b></div>
       <p class="mu">রেস্টুরেন্ট অর্ডার ও বিলিং সিস্টেম</p>
       <h1>লগইন করুন</h1>
+      <div class="login-modes" role="group" aria-label="লগইন ধরন">
+        <button id="login-cashier" type="button" class="on" onclick="setLoginRole('cashier')">ক্যাশিয়ার / অ্যাডমিন</button>
+        <button id="login-waiter" type="button" onclick="setLoginRole('waiter')">ওয়েটার</button>
+      </div>
       <form onsubmit="return login(event)">
-        <div class="f"><label for="login-name">লগইন নাম</label><input id="login-name" autocomplete="username" required></div>
-        <div class="f"><label for="login-password">পাসওয়ার্ড</label><input id="login-password" type="password" autocomplete="current-password" required></div>
+        <div class="f"><label id="login-name-label" for="login-name">ক্যাশিয়ার লগইন নাম</label><input id="login-name" autocomplete="username" required></div>
+        <div class="f"><label id="login-password-label" for="login-password">পাসওয়ার্ড</label><input id="login-password" type="password" autocomplete="current-password" required></div>
         <p id="login-error" class="login-error" aria-live="polite"></p>
         <button id="login-submit" class="pri go" type="submit">লগইন করুন</button>
       </form>
-      <small>ক্যাশিয়ার: নির্ধারিত লগইন নাম · ওয়েটার: আপনার নাম</small>
+      <small id="login-hint">ক্যাশিয়ার / অ্যাডমিনের নির্ধারিত লগইন তথ্য ব্যবহার করুন।</small>
     </div>
   </section>
 
@@ -172,11 +176,16 @@
     <!-- 4. WAITERS & BONUS REPORT PAGE -->
     <div id="pg-wtr" class="wrap" hidden>
       <h1>ওয়েটার</h1>
-      <p class="mu">ওয়েটার অ্যাকাউন্ট তৈরি করুন এবং প্রত্যেকের বিক্রি ও বোনাস দেখুন। পার্সেল আইটেমে বোনাস যোগ হয় না।</p>
+      <p class="mu">ওয়েটার অ্যাকাউন্ট তৈরি করুন, ID ও PIN দিন/রিসেট করুন এবং প্রত্যেকের বিক্রি ও বোনাস দেখুন। পার্সেল আইটেমে বোনাস যোগ হয় না।</p>
       <div class="card frm">
         <input id="wn" placeholder="নতুন ওয়েটারের নাম" onkeydown="if(event.key==='Enter')wadd()">
-        <input id="wpw" type="password" placeholder="লগইন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)" autocomplete="new-password" onkeydown="if(event.key==='Enter')wadd()">
         <button class="pri" onclick="wadd()">ওয়েটার যোগ করুন</button>
+      </div>
+      <div id="w-credential" class="card credential-card" hidden aria-live="polite">
+        <div><small>ওয়েটারকে এই লগইন তথ্য দিন</small><b id="w-credential-name"></b></div>
+        <div><small>ওয়েটার ID</small><b id="w-credential-id"></b></div>
+        <div><small>PIN</small><b id="w-credential-pin"></b></div>
+        <button class="sm" onclick="hideWaiterCredential()">লুকান</button>
       </div>
       <div class="card frm">
         <label>থেকে</label><input id="rf" type="date" onchange="wp()">
@@ -187,7 +196,7 @@
       <div class="card" style="padding:0;overflow:auto">
         <table>
           <thead>
-            <tr><th>ওয়েটার</th><th class="r">বিল</th><th class="r">বিক্রি</th><th class="r">বোনাস</th><th></th></tr>
+            <tr><th>ওয়েটার</th><th>ID</th><th>PIN</th><th>অবস্থা</th><th class="r">বিল</th><th class="r">বিক্রি</th><th class="r">বোনাস</th><th></th></tr>
           </thead>
           <tbody id="wt"></tbody>
         </table>
@@ -199,13 +208,7 @@
       <h1>আমার হিসাব</h1>
       <p class="mu">আপনার পাঠানো অর্ডার, ক্যাশিয়ার-পরিশোধিত বিল ও বোনাসের হিসাব দেখুন।</p>
       <div class="card profile-card">
-        <div><small>ওয়েটার প্রোফাইল</small><h2 id="my-name"></h2><span class="profile-badge">ওয়েটার অ্যাকাউন্ট</span></div>
-        <form class="password-form" onsubmit="return changePassword(event)">
-          <strong>পাসওয়ার্ড পরিবর্তন</strong>
-          <input id="old-password" type="password" placeholder="বর্তমান পাসওয়ার্ড" autocomplete="current-password" required>
-          <input id="new-password" type="password" placeholder="নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)" autocomplete="new-password" minlength="6" required>
-          <button class="sm" type="submit">পরিবর্তন করুন</button>
-        </form>
+        <div><small>ওয়েটার প্রোফাইল</small><h2 id="my-name"></h2><span id="my-waiter-id" class="profile-badge"></span></div>
       </div>
       <div class="card frm">
         <label for="my-from">থেকে</label><input id="my-from" type="date">

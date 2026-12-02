@@ -8,6 +8,7 @@ let MC = null, ED = null, DC = null;
 let M = [], W = [], CATS = [], sel = new Set(), cart = [], bill = null, dirty = true, Q = '', IO, H = [], WD = [], tm, pollErrorShown = false;
 let OPEN = []; // Live open table orders from waiters
 let CURRENT_USER = null, pollTimer = null, clockTimer = null;
+let LOGIN_ROLE = 'cashier';
 
 // Waiter Order Page State
 let W_TBL = '', W_SEL = new Set(), WCART = [], WQ = '';
@@ -19,6 +20,9 @@ const G = f => async (...a) => { try { await f(...a); } catch (x) { toast(/E1100
 const load = G(async () => {
   if (CURRENT_USER.role === 'cashier') {
     [M, W, CATS, OPEN] = await Promise.all([api('/menu'), api('/waiters'), api('/categories'), api('/orders/open')]);
+    const activeNames = new Set(W.filter(w => w.active !== false).map(w => w.name));
+    sel = new Set([...sel].filter(name => activeNames.has(name)));
+    W_SEL = new Set([...W_SEL].filter(name => activeNames.has(name)));
   } else {
     [M, CATS] = await Promise.all([api('/menu'), api('/categories')]);
     W = []; OPEN = [];
@@ -58,7 +62,29 @@ function showLogin(message = '') {
   $('bbar').hidden = true;
   $('wbar').hidden = true;
   $('login-error').textContent = message;
+  $('w-credential').hidden = true;
   $('login-name').focus();
+}
+
+function setLoginRole(role) {
+  LOGIN_ROLE = role;
+  const waiter = role === 'waiter';
+  $('login-name').value = $('login-password').value = '';
+  $('login-cashier').classList.toggle('on', !waiter);
+  $('login-waiter').classList.toggle('on', waiter);
+  $('login-name-label').textContent = waiter ? 'ওয়েটার ID' : 'ক্যাশিয়ার লগইন নাম';
+  $('login-password-label').textContent = waiter ? '৬ সংখ্যার PIN' : 'পাসওয়ার্ড';
+  $('login-name').placeholder = waiter ? 'যেমন 005' : '';
+  $('login-name').inputMode = waiter ? 'numeric' : 'text';
+  $('login-name').removeAttribute('pattern');
+  $('login-password').placeholder = waiter ? '৬ সংখ্যার PIN লিখুন' : '';
+  $('login-password').inputMode = waiter ? 'numeric' : 'text';
+  $('login-password').removeAttribute('pattern');
+  $('login-password').maxLength = 256;
+  $('login-hint').textContent = waiter
+    ? 'ওয়েটার ID ও PIN ক্যাশিয়ার / অ্যাডমিনের কাছ থেকে নিন।'
+    : 'ক্যাশিয়ার / অ্যাডমিনের নির্ধারিত লগইন তথ্য ব্যবহার করুন।';
+  $('login-error').textContent = '';
 }
 
 async function enterApp(user) {
@@ -76,11 +102,12 @@ async function enterApp(user) {
   document.querySelector('.bn-item[data-page="my"]').hidden = user.role !== 'waiter';
   document.querySelector('.bn-item[data-page="ord"]').hidden = false; // Both roles can order
   $('my-name').textContent = user.name;
+  $('my-waiter-id').textContent = user.waiterId ? 'ID · ' + user.waiterId : 'ID পেতে ক্যাশিয়ারের সাথে যোগাযোগ করুন';
   cart = []; sel.clear(); bill = null; WCART = []; W_TBL = '';
   W_SEL = user.role === 'waiter' ? new Set([user.name]) : new Set();
   init();
   await load();
-  go(user.role === 'cashier' ? 'bill' : 'my', false);
+  go(user.role === 'cashier' ? 'bill' : 'ord', false);
 }
 
 async function login(ev) {
@@ -90,6 +117,7 @@ async function login(ev) {
   button.disabled = true;
   try {
     const result = await api('/auth/login', 'POST', {
+      role: LOGIN_ROLE,
       username: $('login-name').value.trim(),
       password: $('login-password').value
     });
@@ -105,19 +133,6 @@ async function logout() {
   try { await api('/auth/logout', 'POST', {}); }
   catch (x) { toast(x.message, 1); }
   showLogin('আপনি নিরাপদে লগআউট করেছেন।');
-}
-
-async function changePassword(ev) {
-  ev.preventDefault();
-  try {
-    await api('/auth/password', 'PUT', {
-      currentPassword: $('old-password').value,
-      newPassword: $('new-password').value
-    });
-    $('old-password').value = $('new-password').value = '';
-    toast('পাসওয়ার্ড পরিবর্তন হয়েছে');
-  } catch (x) { toast(x.message, 1); }
-  return false;
 }
 
 async function boot() {
@@ -160,7 +175,7 @@ const loadMySummary = G(async () => {
     const paid = order.status === 'paid';
     const detail = order.items.map(item => `${e(item.name)} × ${item.qty}${item.parcel ? ' (পার্সেল)' : ''}`).join(' · ');
     return `<tr>
-      <td><span class="order-state ${paid ? 'paid' : ''}">${paid ? 'পরিশোধিত' : 'ক্যাশিয়ারের অপেক্ষায়'}</span></td>
+      <td><span class="order-state ${paid ? 'paid' : ''}">${paid ? 'কনফার্ম হয়েছে' : 'ক্যাশিয়ারের অপেক্ষায়'}</span></td>
       <td><b>${order.no ? '#' + order.no : '—'}</b><small class="order-table">${e(order.tableNo || 'কাউন্টার')}</small><details><summary>আইটেম দেখুন</summary><small>${detail}</small></details></td>
       <td>${dt(order.createdAt)}</td>
       <td class="r"><b>${T(order.total)}</b></td>
@@ -236,10 +251,11 @@ function jc(a) { [...document.querySelectorAll('.cat')].find(s => s.dataset.c ==
 
 /* ---------- billing: waiters ---------- */
 function rw() {
-  $('wl').innerHTML = W.length ? W.map((w, i) => `<label><input type="checkbox" ${sel.has(w.name) ? 'checked' : ''} onchange="tw(${i})"><span>${e(w.name)}</span></label>`).join('')
+  const active = W.filter(w => w.active !== false);
+  $('wl').innerHTML = active.length ? active.map((w, i) => `<label><input type="checkbox" ${sel.has(w.name) ? 'checked' : ''} onchange="tw(${i})"><span>${e(w.name)}</span></label>`).join('')
     : '<a class="lk" onclick="return go(\'wtr\')">আগে ওয়েটার যোগ করুন →</a>';
 }
-function tw(i) { const n = W[i].name; sel.has(n) ? sel.delete(n) : sel.add(n); ri(); }
+function tw(i) { const n = W.filter(w => w.active !== false)[i].name; sel.has(n) ? sel.delete(n) : sel.add(n); ri(); }
 
 /* ---------- billing: cart ---------- */
 function add(i, j, isParcel = false) {
@@ -337,7 +353,8 @@ function ri(d = true) {
 }
 
 function updateMobileWaiterChips() {
-  const html = W.length ? W.map((w, i) => `<label><input type="checkbox" ${sel.has(w.name) ? 'checked' : ''} onchange="tw(${i}); rc()"><span>${e(w.name)}</span></label>`).join('')
+  const active = W.filter(w => w.active !== false);
+  const html = active.length ? active.map((w, i) => `<label><input type="checkbox" ${sel.has(w.name) ? 'checked' : ''} onchange="tw(${i}); rc()"><span>${e(w.name)}</span></label>`).join('')
     : '<a class="lk" onclick="return go(\'wtr\')">আগে ওয়েটার যোগ করুন →</a>';
   $('wl-m').innerHTML = html;
 }
@@ -401,13 +418,13 @@ function rword() {
   $('wtbl-lbl').textContent = W_TBL || 'টেবিল বাছুন';
   $('wwaiters').innerHTML = CURRENT_USER && CURRENT_USER.role === 'waiter'
     ? `<label><input type="checkbox" checked disabled><span>${e(CURRENT_USER.name)}</span></label>`
-    : W.length ? W.map((w, i) =>
+    : W.filter(w => w.active !== false).length ? W.filter(w => w.active !== false).map((w, i) =>
     `<label><input type="checkbox" ${W_SEL.has(w.name) ? 'checked' : ''} onchange="wtw(${i})"><span>${e(w.name)}</span></label>`
   ).join('') : 'আগে ওয়েটার পেজ থেকে নাম যোগ করুন';
   rwm();
   rwcart();
 }
-function wtw(i) { const n = W[i].name; W_SEL.has(n) ? W_SEL.delete(n) : W_SEL.add(n); }
+function wtw(i) { const n = W.filter(w => w.active !== false)[i].name; W_SEL.has(n) ? W_SEL.delete(n) : W_SEL.add(n); }
 
 function rwm() {
   const q = WQ.trim().toLowerCase();
@@ -508,9 +525,17 @@ const hd = G(async i => {
 const wp = G(async () => {
   const r = await api('/reports/waiters?from=' + iso($('rf').value) + '&to=' + iso($('rt').value));
   const by = Object.fromEntries(r.waiters.map(w => [w.name, w]));
-  WD = W.map(w => ({ bonus: 0, sales: 0, bills: [], ...(by[w.name] || {}), name: w.name, id: w._id }));
+  WD = W.map(w => ({ bonus: 0, sales: 0, bills: [], ...(by[w.name] || {}), name: w.name, id: w._id, waiterId: w.waiterId, active: w.active !== false }));
   $('ws').innerHTML = `<div class="st"><small>মোট বিক্রি</small><b>${T(r.totalSales)}</b></div><div class="st"><small>বিল সংখ্যা</small><b>${r.bills}</b></div><div class="st"><small>মোট ওয়েটার বোনাস</small><b>${T(WD.reduce((s, w) => s + w.bonus, 0))}</b></div>`;
-  $('wt').innerHTML = WD.map(w => `<tr><td><b>${e(w.name)}</b></td><td class="r">${w.bills.length}</td><td class="r">${T(w.sales)}</td><td class="r"><b class="bon">${T(w.bonus)}</b></td><td class="r nw"><button class="sm" onclick="wd('${w.id}')">বিস্তারিত</button> <button class="sm" onclick="wsetpass('${w.id}')">পাসওয়ার্ড সেট</button> <button class="del" onclick="wdel('${w.id}')">মুছুন</button></td></tr>`).join('') || '<tr><td colspan="5" class="mu pad">কোনো ওয়েটার নেই — ওপরে নাম লিখে যোগ করুন</td></tr>';
+  $('wt').innerHTML = WD.map(w => `<tr>
+    <td><b>${e(w.name)}</b></td><td>${e(w.waiterId || '—')}</td><td>••••••</td>
+    <td><span class="order-state ${w.active ? 'paid' : ''}">${w.active ? 'চালু' : 'বন্ধ'}</span></td>
+    <td class="r">${w.bills.length}</td><td class="r">${T(w.sales)}</td><td class="r"><b class="bon">${T(w.bonus)}</b></td>
+    <td class="r nw"><button class="sm" onclick="wd('${w.id}')">বিস্তারিত</button>
+      <button class="sm" onclick="wresetpin('${w.id}')">নতুন PIN</button>
+      <button class="sm" onclick="wsetactive('${w.id}',${!w.active})">${w.active ? 'বন্ধ করুন' : 'চালু করুন'}</button>
+      <button class="del" onclick="wdel('${w.id}')">মুছুন</button></td>
+    </tr>`).join('') || '<tr><td colspan="8" class="mu pad">কোনো ওয়েটার নেই — ওপরে নাম লিখে যোগ করুন</td></tr>';
   $('wdet').innerHTML = '';
 });
 function wd(id) {
@@ -520,20 +545,35 @@ function wd(id) {
   $('wdet').scrollIntoView({ behavior: 'smooth' });
 }
 const wadd = G(async () => {
-  const n = $('wn').value.trim(), password = $('wpw').value;
+  const n = $('wn').value.trim();
   if (!n) throw new Error('ওয়েটারের নাম দিন');
-  if (password.length < 6) throw new Error('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে');
-  await api('/waiters', 'POST', { name: n, password });
-  $('wn').value = $('wpw').value = '';
+  const credentials = await api('/waiters', 'POST', { name: n });
+  $('wn').value = '';
+  showWaiterCredential(n, credentials.waiterId, credentials.pin);
   await load(); await wp(); toast('ওয়েটার অ্যাকাউন্ট তৈরি হয়েছে');
 });
-const wsetpass = G(async id => {
+function showWaiterCredential(name, waiterId, pin) {
+  $('w-credential-name').textContent = name;
+  $('w-credential-id').textContent = waiterId;
+  $('w-credential-pin').textContent = pin;
+  $('w-credential').hidden = false;
+  $('w-credential').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function hideWaiterCredential() { $('w-credential').hidden = true; }
+const wresetpin = G(async id => {
   const waiter = W.find(x => x._id === id);
-  const password = prompt(waiter.name + '–এর নতুন পাসওয়ার্ড লিখুন (কমপক্ষে ৬ অক্ষর)');
-  if (password === null) return;
-  if (password.length < 6) throw new Error('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে');
-  await api('/waiters/' + id + '/password', 'PUT', { password });
-  toast('ওয়েটার লগইন পাসওয়ার্ড সেট হয়েছে');
+  if (!confirm(waiter.name + '–এর PIN নতুন করে তৈরি করবেন? পুরনো PIN আর কাজ করবে না।')) return;
+  const credentials = await api('/waiters/' + id + '/pin', 'POST', {});
+  showWaiterCredential(waiter.name, credentials.waiterId, credentials.pin);
+  await load(); await wp();
+  toast('নতুন PIN তৈরি হয়েছে');
+});
+const wsetactive = G(async (id, active) => {
+  const waiter = W.find(x => x._id === id);
+  if (!confirm(waiter.name + (active ? '–এর অ্যাকাউন্ট চালু করবেন?' : '–এর অ্যাকাউন্ট বন্ধ করবেন?'))) return;
+  await api('/waiters/' + id + '/status', 'PUT', { active });
+  await load(); await wp();
+  toast(active ? 'ওয়েটার অ্যাকাউন্ট চালু হয়েছে' : 'ওয়েটার অ্যাকাউন্ট বন্ধ হয়েছে');
 });
 const wdel = G(async id => {
   const w = WD.find(x => x.id === id); if (!confirm(w.name + ' কে তালিকা থেকে মুছবেন? (আগের বিল ঠিক থাকবে)')) return;

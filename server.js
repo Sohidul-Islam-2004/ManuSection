@@ -16,6 +16,9 @@ const Item = model('Item', new Schema({
 }));
 const Waiter = model('Waiter', new Schema({
   name: { type: String, unique: true, trim: true },
+  waiterId: { type: String, unique: true, sparse: true },
+  pinHash: { type: String, select: false },
+  active: { type: Boolean, default: true },
   passwordHash: { type: String, select: false }
 }));
 const Category = model('Category', new Schema({ name: { type: String, unique: true } }));
@@ -122,12 +125,11 @@ function authMiddleware(req, res, next) {
   if (!req.user) return res.status(401).json({ error: 'লগইন সেশন শেষ হয়েছে। আবার লগইন করুন।' });
 
   const waiterAllowed = (req.method === 'GET' && ['/menu', '/categories', '/my/summary'].includes(req.path)) ||
-    (req.method === 'POST' && req.path === '/orders/table') ||
-    (req.method === 'PUT' && req.path === '/auth/password');
+    (req.method === 'POST' && req.path === '/orders/table');
   if (req.user.role !== 'cashier' && !waiterAllowed)
     return res.status(403).json({ error: 'এই অংশটি ব্যবহারের অনুমতি নেই' });
   if (req.user.role !== 'waiter') return next();
-  Waiter.exists({ _id: req.user.id, name: req.user.name }).then(found => {
+  Waiter.exists({ _id: req.user.id, name: req.user.name, active: { $ne: false } }).then(found => {
     if (!found) return res.status(401).json({ error: 'এই ওয়েটার অ্যাকাউন্টটি আর সক্রিয় নেই' });
     next();
   }).catch(next);
@@ -136,7 +138,7 @@ function authMiddleware(req, res, next) {
 app.use('/api', authMiddleware);
 
 app.get('/api/auth/session', (req, res) => res.json({
-  user: req.user ? { name: req.user.name, role: req.user.role } : null
+  user: req.user ? { name: req.user.name, role: req.user.role, waiterId: req.user.waiterId } : null
 }));
 
 app.post('/api/auth/login', ah(async (req, res) => {
@@ -144,22 +146,31 @@ app.post('/api/auth/login', ah(async (req, res) => {
   const attempts = loginFailures.get(ip) || { count: 0, until: 0 };
   if (attempts.until > Date.now()) return res.status(429).json({ error: 'অনেকবার ভুল চেষ্টা হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।' });
 
+  const role = req.body.role;
+  if (role !== undefined && !['cashier', 'waiter'].includes(role))
+    return res.status(400).json({ error: 'লগইনের ধরন সঠিক নয়' });
   const username = String(req.body.username || '').trim();
   const password = String(req.body.password || '');
-  if (!username || !password) return res.status(400).json({ error: 'লগইন নাম ও পাসওয়ার্ড দিন' });
+  if (!username || !password) return res.status(400).json({ error: 'লগইন তথ্য দিন' });
   if (username.length > 100 || password.length > 256)
     return res.status(400).json({ error: 'লগইন তথ্যের দৈর্ঘ্য সঠিক নয়' });
 
   let user = null;
   const cashierUsername = String(process.env.CASHIER_USERNAME || '').trim();
   const cashierPassword = String(process.env.CASHIER_PASSWORD || '');
-  if (cashierUsername && username.toLowerCase() === cashierUsername.toLowerCase() &&
+  if (role !== 'waiter' && cashierUsername && username.toLowerCase() === cashierUsername.toLowerCase() &&
     safeEqualText(password, cashierPassword)) {
     user = { id: 'cashier', name: cashierUsername, role: 'cashier' };
-  } else {
-    const waiter = await Waiter.findOne({ name: same(username) }).select('+passwordHash');
-    if (waiter && verifyPassword(password, waiter.passwordHash))
-      user = { id: String(waiter._id), name: waiter.name, role: 'waiter' };
+  } else if (role !== 'cashier') {
+    let waiter = await Waiter.findOne({ waiterId: same(username) }).select('+pinHash +passwordHash');
+    let validPin = waiter && waiter.pinHash && verifyPassword(password, waiter.pinHash);
+    if (!waiter) {
+      waiter = await Waiter.findOne({ name: same(username), waiterId: { $exists: false } }).select('+pinHash +passwordHash');
+    }
+    const validLegacyPassword = waiter && !waiter.pinHash && !waiter.waiterId &&
+      verifyPassword(password, waiter.passwordHash);
+    if (waiter && waiter.active !== false && (validPin || validLegacyPassword))
+      user = { id: String(waiter._id), name: waiter.name, role: 'waiter', waiterId: waiter.waiterId };
   }
   if (!user) {
     attempts.count += 1;
@@ -172,7 +183,7 @@ app.post('/api/auth/login', ah(async (req, res) => {
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
   const cookie = `foodplace_session=${makeSession(user)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_SECONDS}${secure}`;
   res.setHeader('Set-Cookie', cookie);
-  res.json({ user: { name: user.name, role: user.role } });
+  res.json({ user: { name: user.name, role: user.role, waiterId: user.waiterId } });
 }));
 
 app.post('/api/auth/logout', (req, res) => {
@@ -180,20 +191,6 @@ app.post('/api/auth/logout', (req, res) => {
   res.setHeader('Set-Cookie', `foodplace_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
   res.json({ ok: true });
 });
-
-app.put('/api/auth/password', ah(async (req, res) => {
-  if (!req.user || req.user.role !== 'waiter') return res.status(403).json({ error: 'শুধু ওয়েটার নিজের পাসওয়ার্ড পরিবর্তন করতে পারবেন' });
-  const currentPassword = String(req.body.currentPassword || '');
-  const newPassword = String(req.body.newPassword || '');
-  if (newPassword.length < 6) return res.status(400).json({ error: 'নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে' });
-  if (newPassword.length > 256) return res.status(400).json({ error: 'নতুন পাসওয়ার্ড সর্বোচ্চ ২৫৬ অক্ষরের হতে পারে' });
-  const waiter = await Waiter.findById(req.user.id).select('+passwordHash');
-  if (!waiter || !verifyPassword(currentPassword, waiter.passwordHash))
-    return res.status(400).json({ error: 'বর্তমান পাসওয়ার্ড সঠিক নয়' });
-  waiter.passwordHash = hashPassword(newPassword);
-  await waiter.save();
-  res.json({ ok: true });
-}));
 
 // Menu
 app.get('/api/menu', ah(async (req, res) => res.json(await Item.find().sort('_id'))));
@@ -243,27 +240,40 @@ app.delete('/api/items/:id', ah(async (req, res) => {
 
 // Waiters
 app.get('/api/waiters', ah(async (req, res) => res.json(await Waiter.find().sort('_id'))));
+async function newWaiterId() {
+  const counter = await Counter.findOneAndUpdate(
+    { _id: 'waiter' }, { $inc: { n: 1 } }, { upsert: true, new: true }
+  );
+  return String(counter.n).padStart(3, '0');
+}
+function newWaiterPin() {
+  return String(crypto.randomInt(100000, 1000000));
+}
 app.post('/api/waiters', ah(async (req, res) => {
   const name = String(req.body.name || '').trim();
-  const password = String(req.body.password || '');
   if (!name) return res.status(400).json({ error: 'ওয়েটারের নাম দিন' });
   if (name.length > 100) return res.status(400).json({ error: 'ওয়েটারের নাম ১০০ অক্ষরের মধ্যে দিন' });
-  if (password.length < 6) return res.status(400).json({ error: 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে' });
-  if (password.length > 256) return res.status(400).json({ error: 'পাসওয়ার্ড সর্বোচ্চ ২৫৬ অক্ষরের হতে পারে' });
   if (await Waiter.exists({ name: same(name) }))
     return res.status(400).json({ error: 'এই নামে ওয়েটার অ্যাকাউন্ট আগে থেকেই আছে' });
-  const waiter = await Waiter.create({ name, passwordHash: hashPassword(password) });
-  res.status(201).json({ _id: waiter._id, name: waiter.name });
+  const waiterId = await newWaiterId();
+  const pin = newWaiterPin();
+  const waiter = await Waiter.create({ name, waiterId, pinHash: hashPassword(pin) });
+  res.status(201).json({ _id: waiter._id, name: waiter.name, waiterId, pin, active: waiter.active });
 }));
-app.put('/api/waiters/:id/password', ah(async (req, res) => {
-  const password = String(req.body.password || '');
-  if (password.length < 6) return res.status(400).json({ error: 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে' });
-  if (password.length > 256) return res.status(400).json({ error: 'পাসওয়ার্ড সর্বোচ্চ ২৫৬ অক্ষরের হতে পারে' });
+app.post('/api/waiters/:id/pin', ah(async (req, res) => {
   const waiter = await Waiter.findById(req.params.id);
   if (!waiter) return res.status(404).json({ error: 'ওয়েটার পাওয়া যায়নি' });
-  waiter.passwordHash = hashPassword(password);
+  if (!waiter.waiterId) waiter.waiterId = await newWaiterId();
+  const pin = newWaiterPin();
+  waiter.pinHash = hashPassword(pin);
   await waiter.save();
-  res.json({ ok: true });
+  res.json({ waiterId: waiter.waiterId, pin });
+}));
+app.put('/api/waiters/:id/status', ah(async (req, res) => {
+  if (typeof req.body.active !== 'boolean') return res.status(400).json({ error: 'সঠিক অ্যাকাউন্ট অবস্থা দিন' });
+  const waiter = await Waiter.findByIdAndUpdate(req.params.id, { active: req.body.active }, { new: true });
+  if (!waiter) return res.status(404).json({ error: 'ওয়েটার পাওয়া যায়নি' });
+  res.json({ active: waiter.active });
 }));
 app.delete('/api/waiters/:id', ah(async (req, res) => {
   await Waiter.findByIdAndDelete(req.params.id);

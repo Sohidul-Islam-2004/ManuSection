@@ -307,6 +307,31 @@ button:focus-visible,
     margin-top: 14px
 }
 
+.login-modes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 20px;
+    padding: 5px;
+    border-radius: 12px;
+    background: var(--bg)
+}
+
+.login-modes button {
+    min-height: 38px;
+    border-color: transparent;
+    background: transparent;
+    font-size: 13px;
+    font-weight: 600
+}
+
+.login-modes button.on {
+    border-color: var(--red);
+    background: #fff;
+    color: var(--red);
+    box-shadow: var(--sh)
+}
+
 .login-card .f {
     margin: 14px 0
 }
@@ -328,6 +353,28 @@ button:focus-visible,
     margin: 4px 0 10px;
     color: var(--red);
     font-size: 13px
+}
+
+.credential-card {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px 28px;
+    border-left: 5px solid var(--ok)
+}
+
+.credential-card>div {
+    display: grid;
+    gap: 2px
+}
+
+.credential-card small {
+    color: var(--mu)
+}
+
+.credential-card b {
+    font-size: 18px;
+    letter-spacing: .04em
 }
 
 /* ---------- shell: header → sidebar (desktop) / top bar (mobile) ---------- */
@@ -1168,23 +1215,6 @@ tbody tr:hover {
     font-weight: 700
 }
 
-.password-form {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    max-width: 700px
-}
-
-.password-form strong {
-    width: 100%;
-    font-size: 13px
-}
-
-.password-form input {
-    flex: 1 1 160px
-}
-
 /* ---------- menu management ---------- */
 .two {
     display: grid;
@@ -1686,15 +1716,9 @@ body:has(#app-main[hidden]) .bottom-nav {
         padding: 26px 20px
     }
 
-    .profile-card,
-    .password-form {
+    .profile-card {
         flex-direction: column;
         align-items: stretch
-    }
-
-    .password-form input,
-    .password-form button {
-        width: 100%
     }
 
     .its {
