@@ -20,10 +20,7 @@ const Item = model('Item', new Schema({
 }));
 const Waiter = model('Waiter', new Schema({
   name: { type: String, unique: true, trim: true },
-  waiterId: { type: String, unique: true, sparse: true },
-  pinHash: { type: String, select: false },
-  active: { type: Boolean, default: true },
-  passwordHash: { type: String, select: false }
+  active: { type: Boolean, default: true }
 }));
 const Category = model('Category', new Schema({ name: { type: String, unique: true }, section: { type: String, enum: SECTIONS, default: 'bangla' } }));
 const Counter = model('Counter', new Schema({ _id: String, n: Number }));
@@ -40,13 +37,7 @@ const billSchema = new Schema({
   claimAt: Date,
   createdAt: { type: Date, default: Date.now }
 });
-// only one running order per table, even when two waiters send at the same moment
-billSchema.index({ tableNo: 1 }, { unique: true, partialFilterExpression: { status: 'open' }, collation: { locale: 'en', strength: 2 } });
 const Bill = model('Bill', billSchema);
-Bill.on('index', err => { if (err) console.error('Open-table index not built (duplicate open tables exist?):', err.message); });
-// remembers each waiter send for 6 hours so a double tap or retry is not added twice
-const Sent = model('Sent', new Schema({ _id: String, createdAt: { type: Date, default: Date.now, expires: 21600 } }));
-
 // Bonus rule: Parcel items are excluded from waiter bonus.
 // 5 tk per piece of non-parcel special items + 5 tk per full 500 tk of non-parcel other sales.
 function calc(lines, waiters) {
@@ -83,23 +74,7 @@ const ah = fn => (req, res) => fn(req, res).catch(e => res.status(500).json({ er
 
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_TTL_SECONDS = 8 * 60 * 60;
-const PASSWORD_ITERATIONS = 210000;
 if (!process.env.SESSION_SECRET) console.warn('SESSION_SECRET is not set; sessions will expire when the server restarts.');
-
-function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.pbkdf2Sync(password, salt, PASSWORD_ITERATIONS, 32, 'sha256').toString('hex');
-  return `${salt}:${hash}`;
-}
-
-function verifyPassword(password, stored) {
-  if (typeof stored !== 'string') return false;
-  const [salt, expected] = stored.split(':');
-  if (!salt || !expected) return false;
-  const actual = crypto.pbkdf2Sync(password, salt, PASSWORD_ITERATIONS, 32, 'sha256').toString('hex');
-  const a = Buffer.from(actual, 'hex'), b = Buffer.from(expected, 'hex');
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
 
 function safeEqualText(a, b) {
   const left = Buffer.from(a), right = Buffer.from(b);
@@ -118,7 +93,7 @@ function readSession(req) {
   if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
   try {
     const user = JSON.parse(Buffer.from(payload, 'base64url').toString());
-    if (!user.id || !user.name || !['cashier', 'waiter'].includes(user.role) || user.exp < Date.now()) return null;
+    if (!user.id || !user.name || user.role !== 'cashier' || user.exp < Date.now()) return null;
     return user;
   } catch (_) { return null; }
 }
@@ -136,21 +111,13 @@ function authMiddleware(req, res, next) {
   if (req.path === '/auth/session') return next();
   if (!req.user) return res.status(401).json({ error: 'লগইন সেশন শেষ হয়েছে। আবার লগইন করুন।' });
 
-  const waiterAllowed = (req.method === 'GET' && ['/menu', '/categories', '/my/summary'].includes(req.path)) ||
-    (req.method === 'POST' && req.path === '/orders/table');
-  if (req.user.role !== 'cashier' && !waiterAllowed)
-    return res.status(403).json({ error: 'এই অংশটি ব্যবহারের অনুমতি নেই' });
-  if (req.user.role !== 'waiter') return next();
-  Waiter.exists({ _id: req.user.id, name: req.user.name, active: { $ne: false } }).then(found => {
-    if (!found) return res.status(401).json({ error: 'এই ওয়েটার অ্যাকাউন্টটি আর সক্রিয় নেই' });
-    next();
-  }).catch(next);
+  next();
 }
 
 app.use('/api', authMiddleware);
 
 app.get('/api/auth/session', (req, res) => res.json({
-  user: req.user ? { name: req.user.name, role: req.user.role, waiterId: req.user.waiterId } : null
+  user: req.user ? { name: req.user.name, role: req.user.role } : null
 }));
 
 app.post('/api/auth/login', ah(async (req, res) => {
@@ -158,9 +125,6 @@ app.post('/api/auth/login', ah(async (req, res) => {
   const attempts = loginFailures.get(ip) || { count: 0, until: 0 };
   if (attempts.until > Date.now()) return res.status(429).json({ error: 'অনেকবার ভুল চেষ্টা হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।' });
 
-  const role = req.body.role;
-  if (role !== undefined && !['cashier', 'waiter'].includes(role))
-    return res.status(400).json({ error: 'লগইনের ধরন সঠিক নয়' });
   const username = String(req.body.username || '').trim();
   const password = String(req.body.password || '');
   if (!username || !password) return res.status(400).json({ error: 'লগইন তথ্য দিন' });
@@ -170,20 +134,9 @@ app.post('/api/auth/login', ah(async (req, res) => {
   let user = null;
   const cashierUsername = String(process.env.CASHIER_USERNAME || '').trim();
   const cashierPassword = String(process.env.CASHIER_PASSWORD || '');
-  if (role !== 'waiter' && cashierUsername && username.toLowerCase() === cashierUsername.toLowerCase() &&
-    safeEqualText(password, cashierPassword)) {
+  if (cashierUsername && username.toLowerCase() === cashierUsername.toLowerCase() &&
+    safeEqualText(password, cashierPassword))
     user = { id: 'cashier', name: cashierUsername, role: 'cashier' };
-  } else if (role !== 'cashier') {
-    let waiter = await Waiter.findOne({ waiterId: same(username) }).select('+pinHash +passwordHash');
-    let validPin = waiter && waiter.pinHash && verifyPassword(password, waiter.pinHash);
-    if (!waiter) {
-      waiter = await Waiter.findOne({ name: same(username), waiterId: { $exists: false } }).select('+pinHash +passwordHash');
-    }
-    const validLegacyPassword = waiter && !waiter.pinHash && !waiter.waiterId &&
-      verifyPassword(password, waiter.passwordHash);
-    if (waiter && waiter.active !== false && (validPin || validLegacyPassword))
-      user = { id: String(waiter._id), name: waiter.name, role: 'waiter', waiterId: waiter.waiterId };
-  }
   if (!user) {
     attempts.count += 1;
     if (attempts.count >= 8) { attempts.count = 0; attempts.until = Date.now() + 10 * 60 * 1000; }
@@ -195,7 +148,7 @@ app.post('/api/auth/login', ah(async (req, res) => {
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
   const cookie = `foodplace_session=${makeSession(user)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_SECONDS}${secure}`;
   res.setHeader('Set-Cookie', cookie);
-  res.json({ user: { name: user.name, role: user.role, waiterId: user.waiterId } });
+  res.json({ user: { name: user.name, role: user.role } });
 }));
 
 app.post('/api/auth/logout', (req, res) => {
@@ -262,35 +215,15 @@ app.delete('/api/items/:id', ah(async (req, res) => {
 }));
 
 // Waiters
-app.get('/api/waiters', ah(async (req, res) => res.json(await Waiter.find().sort('_id'))));
-async function newWaiterId() {
-  const counter = await Counter.findOneAndUpdate(
-    { _id: 'waiter' }, { $inc: { n: 1 } }, { upsert: true, new: true }
-  );
-  return String(counter.n).padStart(3, '0');
-}
-function newWaiterPin() {
-  return String(crypto.randomInt(100000, 1000000));
-}
+app.get('/api/waiters', ah(async (req, res) => res.json(await Waiter.find().sort('_id').select('name active'))));
 app.post('/api/waiters', ah(async (req, res) => {
   const name = String(req.body.name || '').trim();
   if (!name) return res.status(400).json({ error: 'ওয়েটারের নাম দিন' });
   if (name.length > 100) return res.status(400).json({ error: 'ওয়েটারের নাম ১০০ অক্ষরের মধ্যে দিন' });
   if (await Waiter.exists({ name: same(name) }))
     return res.status(400).json({ error: 'এই নামে ওয়েটার অ্যাকাউন্ট আগে থেকেই আছে' });
-  const waiterId = await newWaiterId();
-  const pin = newWaiterPin();
-  const waiter = await Waiter.create({ name, waiterId, pinHash: hashPassword(pin) });
-  res.status(201).json({ _id: waiter._id, name: waiter.name, waiterId, pin, active: waiter.active });
-}));
-app.post('/api/waiters/:id/pin', ah(async (req, res) => {
-  const waiter = await Waiter.findById(req.params.id);
-  if (!waiter) return res.status(404).json({ error: 'ওয়েটার পাওয়া যায়নি' });
-  if (!waiter.waiterId) waiter.waiterId = await newWaiterId();
-  const pin = newWaiterPin();
-  waiter.pinHash = hashPassword(pin);
-  await waiter.save();
-  res.json({ waiterId: waiter.waiterId, pin });
+  const waiter = await Waiter.create({ name });
+  res.status(201).json({ _id: waiter._id, name: waiter.name, active: waiter.active });
 }));
 app.put('/api/waiters/:id/status', ah(async (req, res) => {
   if (typeof req.body.active !== 'boolean') return res.status(400).json({ error: 'সঠিক অ্যাকাউন্ট অবস্থা দিন' });
@@ -300,90 +233,6 @@ app.put('/api/waiters/:id/status', ah(async (req, res) => {
 }));
 app.delete('/api/waiters/:id', ah(async (req, res) => {
   await Waiter.findByIdAndDelete(req.params.id);
-  res.json({ ok: true });
-}));
-
-// Open Table Orders (Waiter App -> Cashier)
-app.get('/api/orders/open', ah(async (req, res) => {
-  res.json(await Bill.find({ status: 'open' }).sort('createdAt'));
-}));
-
-app.get('/api/my/summary', ah(async (req, res) => {
-  const from = req.query.from ? new Date(`${req.query.from}T00:00:00`) : new Date(new Date().setHours(0, 0, 0, 0));
-  const to = req.query.to ? new Date(`${req.query.to}T23:59:59.999`) : new Date();
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from > to)
-    return res.status(400).json({ error: 'সঠিক তারিখের সীমা বাছুন' });
-  const bills = await Bill.find({
-    waiters: req.user.name,
-    $or: [
-      { status: 'open' },
-      { status: 'paid', createdAt: { $gte: from, $lte: to } }
-    ]
-  }).sort('-createdAt');
-  const paid = bills.filter(b => b.status === 'paid');
-  const open = bills.filter(b => b.status === 'open');
-  res.json({
-    from, to,
-    paidCount: paid.length,
-    paidSales: paid.reduce((sum, b) => sum + (b.total || 0), 0),
-    bonus: paid.reduce((sum, b) => sum + ((b.bonus && b.bonus.each) || 0), 0),
-    openCount: open.length,
-    openTotal: open.reduce((sum, b) => sum + (b.total || 0), 0),
-    orders: bills.map(b => ({
-      id: b._id, no: b.no, tableNo: b.tableNo, status: b.status,
-      createdAt: b.createdAt, total: b.total,
-      bonus: b.status === 'paid' ? ((b.bonus && b.bonus.each) || 0) : 0,
-      waiterCount: (b.waiters || []).length,
-      items: (b.lines || []).map(line => ({
-        name: line.name, qty: line.qty, price: line.price, parcel: !!line.parcel
-      }))
-    }))
-  });
-}));
-
-app.post('/api/orders/table', ah(async (req, res) => {
-  const body = { ...req.body, status: 'open' };
-  if (req.user.role === 'waiter') body.waiters = [req.user.name];
-  const d = clean(body);
-  if (!d.tableNo) return res.status(400).json({ error: 'টেবিল নম্বর বাছুন' });
-  if (!d.lines.length) return res.status(400).json({ error: 'আগে আইটেম যোগ করুন' });
-
-  const cid = String(req.body.clientId || '').slice(0, 80);
-  if (cid) {
-    try { await Sent.create({ _id: cid }); }
-    catch (x) {
-      if (x.code === 11000) return res.json(await Bill.findOne({ status: 'open', tableNo: same(d.tableNo) }) || { ok: true, duplicate: true });
-      throw x;
-    }
-  }
-  try {
-    for (let n = 0; n < 6; n++) {
-      const existing = await Bill.findOne({ status: 'open', tableNo: same(d.tableNo) });
-      if (!existing) {
-        try { return res.json(await Bill.create(d)); }
-        catch (x) { if (x.code === 11000) continue; throw x; } // another waiter created it first: merge into theirs
-      }
-      const lines = existing.lines.map(l => ({ name: l.name, price: l.price, qty: l.qty, special: l.special, parcel: !!l.parcel }));
-      d.lines.forEach(nl => {
-        const match = lines.find(el => el.name === nl.name && el.price === nl.price && !!el.parcel === !!nl.parcel);
-        if (match) match.qty += nl.qty; else lines.push({ ...nl });
-      });
-      const waiters = [...new Set([...existing.waiters, ...d.waiters])];
-      const rev = existing.rev || 0;
-      const saved = await Bill.findOneAndUpdate(
-        { _id: existing._id, status: 'open', rev: rev || { $in: [0, null] } },
-        { lines, waiters, ...calc(lines, waiters), rev: rev + 1 }, { new: true });
-      if (saved) return res.json(saved);
-    }
-    throw new Error('টেবিলটি এখন ব্যস্ত। একটু পরে আবার পাঠান।');
-  } catch (x) {
-    if (cid) await Sent.deleteOne({ _id: cid }); // let the waiter retry
-    throw x;
-  }
-}));
-
-app.post('/api/orders/:id/claim', ah(async (req, res) => {
-  await Bill.updateOne({ _id: req.params.id, status: 'open' }, { claimBy: req.user.name || '', claimAt: new Date() });
   res.json({ ok: true });
 }));
 
@@ -422,13 +271,20 @@ app.delete('/api/bills/:id', ah(async (req, res) => {
   await Bill.findByIdAndDelete(req.params.id);
   res.json({ ok: true });
 }));
-app.get('/api/bills', ah(async (req, res) => res.json(await Bill.find({ status: { $ne: 'open' } }).sort('-_id').limit(100))));
+// with ?from&to (exact instants from the browser) returns that period, otherwise the latest 100
+app.get('/api/bills', ah(async (req, res) => {
+  const filter = { status: { $ne: 'open' } };
+  const from = new Date(req.query.from || ''), to = new Date(req.query.to || '');
+  const ranged = !Number.isNaN(from.getTime()) && !Number.isNaN(to.getTime());
+  if (ranged) filter.createdAt = { $gte: from, $lte: to };
+  res.json(await Bill.find(filter).sort('-createdAt').limit(ranged ? 3000 : 100));
+}));
 app.get('/api/bills/:id', ah(async (req, res) => res.json(await Bill.findById(req.params.id))));
 
 // Reports (Only count 'paid' bills)
 app.get('/api/reports/bonus', ah(async (req, res) => {
   const from = req.query.from ? new Date(req.query.from) : new Date(new Date().setHours(0, 0, 0, 0));
-  const to = req.query.to ? new Date(new Date(req.query.to).setHours(23, 59, 59, 999)) : new Date();
+  const to = req.query.to ? new Date(req.query.to) : new Date();
   const bills = await Bill.find({ status: { $ne: 'open' }, createdAt: { $gte: from, $lte: to } });
   const out = {};
   bills.forEach(b => b.waiters.forEach(w => { out[w] = (out[w] || 0) + b.bonus.each; }));
@@ -437,7 +293,7 @@ app.get('/api/reports/bonus', ah(async (req, res) => {
 
 app.get('/api/reports/waiters', ah(async (req, res) => {
   const from = req.query.from ? new Date(req.query.from) : new Date(new Date().setHours(0, 0, 0, 0));
-  const to = req.query.to ? new Date(new Date(req.query.to).setHours(23, 59, 59, 999)) : new Date();
+  const to = req.query.to ? new Date(req.query.to) : new Date();
   const bills = await Bill.find({ status: { $ne: 'open' }, createdAt: { $gte: from, $lte: to } }).sort('-createdAt');
   const out = {};
   bills.forEach(b => b.waiters.forEach(w => {

@@ -11,25 +11,19 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <section id="login-screen" class="page">
-    <div class="page-head">
-      <h1>লগইন করুন</h1>
-      <p class="mu">রেস্টুরেন্ট অর্ডার ও বিলিং সিস্টেম</p>
-    </div>
+  <section id="login-screen">
     <div class="login-card">
       <div class="login-mark"><img src="logo.jpg" alt="ফুড প্লেস লোগো"></div>
       <p class="login-brand">ফুড প্লেস</p>
-      <div class="login-modes" role="group" aria-label="লগইন ধরন">
-        <button id="login-cashier" type="button" class="on chip" onclick="setLoginRole('cashier')">ক্যাশিয়ার / অ্যাডমিন</button>
-        <button id="login-waiter" type="button" class="chip" onclick="setLoginRole('waiter')">ওয়েটার</button>
-      </div>
+      <h1>বিলিং সিস্টেম</h1>
       <form onsubmit="return login(event)">
-        <div class="f"><label id="login-name-label" for="login-name">ক্যাশিয়ার লগইন নাম</label><input id="login-name" autocomplete="username" required class="input"></div>
-        <div class="f"><label id="login-password-label" for="login-password">পাসওয়ার্ড</label><input id="login-password" type="password" autocomplete="current-password" required class="input"></div>
+        <div class="f"><label for="login-name">ব্যবহারকারীর নাম</label><input id="login-name" autocomplete="username" placeholder="ব্যবহারকারীর নাম লিখুন" required></div>
+        <div class="f"><label for="login-password">পাসওয়ার্ড</label>
+          <div class="pw"><input id="login-password" type="password" autocomplete="current-password" placeholder="পাসওয়ার্ড লিখুন" required><button id="pw-toggle" type="button" onclick="togglePw()">দেখান</button></div>
+        </div>
         <p id="login-error" class="login-error" aria-live="polite"></p>
-        <button id="login-submit" class="btn btn-primary" type="submit">লগইন করুন</button>
+        <button id="login-submit" class="pri go" type="submit">প্রবেশ করুন</button>
       </form>
-      <small id="login-hint" class="mu">ক্যাশিয়ার / অ্যাডমিনের নির্ধারিত লগইন তথ্য ব্যবহার করুন।</small>
     </div>
   </section>
 
@@ -40,10 +34,9 @@
     </div>
     <nav>
       <a id="n-bill" class="nv on" onclick="return go('bill')"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3-2-4 2-4-2-3 2V3Z"></path><path d="M8 8h8M8 12h8M8 16h4"></path></svg><span>বিলিং (ক্যাশ)</span></a>
-      <a id="n-ord" class="nv" onclick="return go('ord')"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18l-2 12H5L3 8Z"></path><path d="M8 8l4-5 4 5M8 13h8"></path></svg><span>ওয়েটার অর্ডার</span></a>
-      <a id="n-my" class="nv" onclick="return go('my')"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg><span>আমার হিসাব</span></a>
       <a id="n-hist" class="nv" onclick="return go('hist')"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h17"></path><path d="m7 15 4-4 3 2 6-7"></path></svg><span>সব বিক্রি</span></a>
       <a id="n-wtr" class="nv" onclick="return go('wtr')"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"></circle><path d="M3 20v-1a6 6 0 0 1 12 0v1M16 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 5v1"></path></svg><span>ওয়েটার</span></a>
+      <a id="n-bonus" class="nv" onclick="return go('bonus')"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"></rect><circle cx="12" cy="12.5" r="3"></circle></svg><span>বোনাস</span></a>
       <a id="n-menu" class="nv" onclick="return go('menu')"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="7" rx="1.5"></rect><rect x="14" y="4" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg><span>মেনু</span></a>
     </nav>
     <div class="user-actions">
@@ -55,17 +48,13 @@
   <main id="app-main" hidden>
     <!-- 1. CASHIER BILLING PAGE -->
     <div id="pg-bill" class="page">
-      <!-- Live Running Tables from Waiters -->
-      <div id="live-bar" class="live-bar" hidden></div>
-
       <div class="pos">
         <div class="menu">
           <div class="mh">
-            <input id="q" placeholder="কোড লিখুন (যেমন 52, B1, L20) অথবা নাম..." oninput="Q=this.value;rm()" onkeydown="qkey(event)" class="input" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <input id="q" placeholder="কোড বা নাম লিখে Enter (২টা হলে 52*2)" oninput="qin(this.value)" onkeydown="qkey(event)" class="input" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <div id="secs" class="secs"></div>
+            <select id="catpick" class="catpick" aria-label="ক্যাটাগরি" onchange="setCat(this.value)"></select>
           </div>
-          <div id="secs" class="secs"></div>
-          <div id="quick" class="quick" hidden></div>
-          <div id="tabs" class="tabs"></div>
           <div id="grid"></div>
         </div>
 
@@ -73,18 +62,18 @@
         <aside class="slip desktop-slip" id="slip">
           <div class="sh">
             <div>
-              <b>অর্ডার</b>
+              <b id="bwho">অর্ডার</b>
               <span id="ono" class="mu">(নতুন)</span>
-              <span id="tbadge" class="tbadge" hidden></span>
             </div>
             <div style="display:flex;gap:6px">
               <button class="btn btn-sm" onclick="allParcel(true)" title="সব আইটেম পার্সেল করুন">সব পার্সেল</button>
-              <button class="btn btn-sm" onclick="nb()">+ নতুন বিল</button>
+              <button class="del" onclick="cancelBill()">বাতিল</button>
             </div>
           </div>
+          <div id="runs" class="runs"></div>
           <div class="f">
-            <label>ওয়েটার (তালিকা থেকে বাছুন — পার্সেল হলে না বাছলেও চলবে)</label>
-            <div id="wl" class="chips"></div>
+            <label>ওয়েটার</label>
+            <div id="wl"></div>
           </div>
           <div id="cb" class="lns"></div>
           <div class="addc">
@@ -105,22 +94,22 @@
               <div>
                 <b>অর্ডার</b>
                 <span id="ono-m" class="mu">(নতুন)</span>
-                <span id="tbadge-m" class="tbadge" hidden></span>
               </div>
               <div style="display:flex;gap:6px">
                 <button class="btn btn-sm" onclick="allParcel(true)" title="সব আইটেম পার্সেল করুন">সব পার্সেল</button>
                 <button class="btn btn-sm" onclick="nb()">+ নতুন বিল</button>
               </div>
             </div>
-            <div class="f">
-              <label>ওয়েটার (তালিকা থেকে বাছুন — পার্সেল হলে না বাছলেও চলবে)</label>
-              <div id="wl-m" class="chips"></div>
+            <div id="runs-m" class="runs"></div>
+          <div class="f">
+              <label>ওয়েটার</label>
+              <div id="wl-m"></div>
             </div>
             <div id="cb-m" class="lns"></div>
             <div class="addc">
               <input id="cn-m" placeholder="কাস্টম আইটেমের নাম" class="input">
               <input id="cp-m" class="p input" type="number" min="0" placeholder="দাম">
-              <button class="btn" onclick="ac()">যোগ</button>
+              <button class="btn" onclick="ac('-m')">যোগ</button>
             </div>
             <div class="tot"><span>মোট</span><b id="tt-m">৳0</b></div>
             <div id="bn-m" class="bn mu"></div>
@@ -134,122 +123,72 @@
       </div>
     </div>
 
-    <!-- 2. WAITER ORDER ENTRY PAGE (MOBILE FRIENDLY) -->
-    <div id="pg-ord" class="page" hidden>
-      <h1>ওয়েটার অর্ডার এন্ট্রি</h1>
-      <p class="mu">টেবিল নম্বর ও আপনার নাম বাছুন, আইটেম যোগ করে <b>ক্যাশে পাঠান</b> চাপুন।</p>
-
-      <div class="card">
-        <div class="f">
-          <label>১. টেবিল বাছুন (বা নিচে লিখুন)</label>
-          <div id="wtables" class="chips" style="margin-bottom:8px"></div>
-          <input id="wtbl-in" placeholder="অথবা টেবিল লিখুন (যেমন: T-9, VIP-1, ছাদ)" oninput="W_TBL=this.value.trim();$('wtbl-lbl').textContent=W_TBL||'টেবিল বাছুন'">
-        </div>
-        <div class="f">
-          <label>২. আপনার নাম (ওয়েটার)</label>
-          <div id="wwaiters" class="chips"></div>
-        </div>
-      </div>
-
-      <div class="pos">
-        <div class="menu">
-          <div class="mh">
-            <input id="wq" placeholder="কোড লিখুন (যেমন 52, B1, L20) অথবা নাম..." oninput="WQ=this.value;rwm()" onkeydown="wqkey(event)" autocomplete="off" autocapitalize="off" spellcheck="false">
-          </div>
-          <div id="wsecs" class="secs"></div>
-          <div id="wquick" class="quick" hidden></div>
-          <div id="wtabs" class="tabs"></div>
-          <div id="wgrid"></div>
-        </div>
-
-        <aside class="slip" id="wslip">
-          <div class="sh">
-            <div><b>টেবিল অর্ডার</b> <span id="wtbl-lbl" class="tbadge">টেবিল বাছুন</span></div>
-            <button class="sm" onclick="wclear()">মুছুন</button>
-          </div>
-          <div id="wcb" class="lns"></div>
-          <div class="tot" style="margin-top:10px"><span>অর্ডার মোট</span><b id="wtt">৳0</b></div>
-          <button class="pri go" style="margin-top:10px" onclick="wsend()">ক্যাশে অর্ডার পাঠান →</button>
-        </aside>
-      </div>
-    </div>
-
-    <!-- 3. ALL SALES PAGE -->
+    <!-- ALL SALES -->
     <div id="pg-hist" class="page" hidden>
-      <div class="page-head">
-        <h1>সব বিক্রি</h1>
-        <p id="hs" class="mu"></p>
+      <div class="bar">
+        <div class="seg" id="hrange">
+          <button data-r="today" onclick="hrange('today')">আজ</button>
+          <button data-r="yesterday" onclick="hrange('yesterday')">গতকাল</button>
+          <button data-r="week" onclick="hrange('week')">৭ দিন</button>
+          <button data-r="month" onclick="hrange('month')">এই মাস</button>
+        </div>
+        <span class="grow"></span>
+        <input id="hf" type="date" aria-label="থেকে" onchange="hcustom()">
+        <input id="ht" type="date" aria-label="পর্যন্ত" onchange="hcustom()">
+        <input id="hq" class="search" placeholder="বিল নং বা ওয়েটার খুঁজুন" oninput="rh()">
       </div>
-      <div class="card table-wrap" style="padding:0">
-        <table class="tbl">
-          <thead>
-            <tr><th>বিল নং</th><th>সময়</th><th>টেবিল</th><th>ওয়েটার</th><th class="r">মোট</th><th></th></tr>
-          </thead>
-          <tbody id="hb"></tbody>
-        </table>
-      </div>
+      <div id="hs" class="stats"></div>
+      <div id="hb"></div>
     </div>
 
-    <!-- 4. WAITERS & BONUS REPORT PAGE -->
+    <!-- WAITERS -->
     <div id="pg-wtr" class="page" hidden>
-      <div class="page-head">
-        <h1>ওয়েটার</h1>
-        <p class="mu">ওয়েটার অ্যাকাউন্ট তৈরি করুন, ID ও PIN দিন/রিসেট করুন এবং প্রত্যেকের বিক্রি ও বোনাস দেখুন। পার্সেল আইটেমে বোনাস যোগ হয় না।</p>
+      <div class="bar">
+        <div class="seg" id="wfilter">
+          <button data-f="all" class="on" onclick="wfilter('all')">সবাই</button>
+          <button data-f="on" onclick="wfilter('on')">চালু</button>
+          <button data-f="off" onclick="wfilter('off')">বন্ধ</button>
+        </div>
+        <span class="grow"></span>
+        <input id="wsearch" class="search" placeholder="ওয়েটারের নাম খুঁজুন" oninput="rwp()">
+        <input id="wn" class="search" placeholder="নতুন ওয়েটারের নাম" maxlength="100" onkeydown="if(event.key==='Enter')wadd()">
+        <button class="pri" onclick="wadd()">+ ওয়েটার যোগ</button>
       </div>
-      <div class="card frm">
-        <input id="wn" placeholder="নতুন ওয়েটারের নাম" onkeydown="if(event.key==='Enter')wadd()" class="input">
-        <button class="btn btn-primary" onclick="wadd()">ওয়েটার যোগ করুন</button>
+      <div id="wt" class="cards"></div>
+    </div>
+
+    <!-- BONUS -->
+    <div id="pg-bonus" class="page" hidden>
+      <div class="bar">
+        <div class="seg" id="brange">
+          <button data-r="today" onclick="brange('today')">আজ</button>
+          <button data-r="yesterday" onclick="brange('yesterday')">গতকাল</button>
+          <button data-r="week" onclick="brange('week')">৭ দিন</button>
+          <button data-r="month" onclick="brange('month')">এই মাস</button>
+        </div>
+        <span class="grow"></span>
+        <input id="bf" type="date" aria-label="থেকে" onchange="bcustom()">
+        <input id="bt" type="date" aria-label="পর্যন্ত" onchange="bcustom()">
       </div>
-      <div id="w-credential" class="card credential-card" hidden aria-live="polite">
-        <div><small>ওয়েটারকে এই লগইন তথ্য দিন</small><b id="w-credential-name"></b></div>
-        <div><small>ওয়েটার ID</small><b id="w-credential-id"></b></div>
-        <div><small>PIN</small><b id="w-credential-pin"></b></div>
-        <button class="btn btn-sm" onclick="hideWaiterCredential()">লুকান</button>
-      </div>
-      <div class="card frm">
-        <label>থেকে</label><input id="rf" type="date" onchange="wp()" class="input" style="max-width:160px">
-        <label>পর্যন্ত</label><input id="rt" type="date" onchange="wp()" class="input" style="max-width:160px">
-        <button class="btn" onclick="wp()">দেখুন</button>
-      </div>
+      <p class="mu">পার্সেল আইটেমে বোনাস যোগ হয় না।</p>
       <div id="ws" class="stats"></div>
-      <div class="card table-wrap" style="padding:0">
-        <table class="tbl">
-          <thead>
-            <tr><th>ওয়েটার</th><th>ID</th><th>PIN</th><th>অবস্থা</th><th class="r">বিল</th><th class="r">বিক্রি</th><th class="r">বোনাস</th><th></th></tr>
-          </thead>
-          <tbody id="wt"></tbody>
-        </table>
-      </div>
+      <div id="bl" class="cards"></div>
       <div id="wdet"></div>
     </div>
 
-    <div id="pg-my" class="page">
-      <div class="page-head">
-        <h1>আমার হিসাব</h1>
-        <p class="mu">আপনার পাঠানো অর্ডার, ক্যাশিয়ার-পরিশোধিত বিল ও বোনাসের হিসাব দেখুন।</p>
+    <!-- MENU MANAGEMENT -->
+    <div id="pg-menu" class="page" hidden>
+      <div class="bar">
+        <div class="seg" id="msec">
+          <button data-s="" class="on" onclick="msec('')">সব বিভাগ</button>
+          <button data-s="bangla" onclick="msec('bangla')">বাংলা</button>
+          <button data-s="chinese" onclick="msec('chinese')">চাইনিজ</button>
+        </div>
+        <span class="grow"></span>
+        <span id="mcount" class="pill"></span>
+        <input id="mq" class="search" placeholder="কোড বা নাম খুঁজুন" oninput="mp()">
+        <button class="pri" onclick="iform()">+ নতুন আইটেম</button>
       </div>
-      <div class="card profile-card">
-        <div><small>ওয়েটার প্রোফাইল</small><h2 id="my-name"></h2><span id="my-waiter-id" class="profile-badge"></span></div>
-      </div>
-      <div class="card frm">
-        <label for="my-from">থেকে</label><input id="my-from" type="date">
-        <label for="my-to">পর্যন্ত</label><input id="my-to" type="date">
-        <button class="pri" onclick="loadMySummary()">হিসাব দেখুন</button>
-      </div>
-      <div id="my-stats" class="stats"></div>
-      <div class="card my-orders">
-        <h3>আমার অর্ডার ও বিল</h3>
-        <div class="table-scroll"><table>
-          <thead><tr><th>অবস্থা</th><th>বিল / টেবিল</th><th>সময়</th><th class="r">মোট</th><th class="r">আমার বোনাস</th></tr></thead>
-          <tbody id="my-order-rows"></tbody>
-        </table></div>
-      </div>
-    </div>
-
-    <!-- 5. MENU MANAGEMENT PAGE -->
-    <div id="pg-menu" class="page">
-      <h1>মেনু</h1>
-      <p class="mu">বাংলা বা চাইনিজ সেকশনের ক্যাটাগরি বাছুন, তারপর তার ভেতরে আইটেম যোগ বা পরিবর্তন করুন। প্রতিটি আইটেমের একটি আলাদা কোড থাকে — বিলিংয়ে কোড লিখলেই আইটেম চলে আসে।</p>
       <div id="npbox" class="alert" hidden></div>
       <div class="two">
         <div class="card side">
@@ -264,14 +203,13 @@
         <div>
           <div class="mt1">
             <h3 id="mtitle">সব আইটেম</h3>
-            <div class="acts">
-              <input id="mq" placeholder="কোড বা নাম খুঁজুন..." oninput="mp()">
-              <button id="cdel" class="del" hidden onclick="cdl()">ক্যাটাগরি মুছুন</button>
-              <button class="pri" onclick="iform()">+ নতুন আইটেম</button>
-            </div>
+            <button id="cdel" class="del" hidden onclick="cdl()">ক্যাটাগরি মুছুন</button>
           </div>
-
-          <div id="fm" class="card" hidden onkeydown="if(event.key==='Enter'&&event.target.tagName==='INPUT')padd()">
+          <div id="pt"></div>
+        </div>
+      </div>
+          <div id="fm" class="modal" hidden onkeydown="if(event.key==='Enter'&&event.target.tagName==='INPUT')padd()">
+<div class="card modal-box">
             <h3 id="ft">নতুন আইটেম</h3>
             <div class="g2">
               <div class="f"><label>মেনু কোড (যেমন 52, B1, L20)</label><input id="pcode" placeholder="অটো কোড বসানো হয়, বদলানো যায়" autocomplete="off"></div>
@@ -293,10 +231,7 @@
               <button id="fs" class="pri" onclick="padd()">আইটেম যোগ করুন</button>
             </div>
           </div>
-
-          <div id="pt"></div>
-        </div>
-      </div>
+          </div>
     </div>
   </main>
 
@@ -305,28 +240,23 @@
     <b id="mt">৳0</b>
   </div>
 
-  <div id="wbar" class="mbar" hidden onclick="document.getElementById('wslip').scrollIntoView({behavior:'smooth'})">
-    <span id="wmn">0 আইটেম · অর্ডার দেখুন</span>
-    <b id="wmt">৳0</b>
-  </div>
-
   <!-- Bottom Navigation Bar (Mobile) -->
   <nav id="bottom-nav" class="bottom-nav">
     <a class="bn-item" data-page="bill" onclick="return go('bill')" aria-label="বিলিং">
       <svg class="bn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
       <span class="bn-label">বিলিং</span>
     </a>
-    <a class="bn-item" data-page="ord" onclick="return go('ord')" aria-label="অর্ডার">
-      <svg class="bn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 11V7a2 2 0 00-2-2H5a2 2 0 00-2 2v7"></path><path d="M21 15V7a2 2 0 00-2-2h-5"></path><path d="M3 15v7a2 2 0 002 2h14a2 2 0 002-2v-7"></path></svg>
-      <span class="bn-label">অর্ডার</span>
-    </a>
-    <a class="bn-item" data-page="my" onclick="return go('my')" aria-label="আমার হিসাব">
-      <svg class="bn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-      <span class="bn-label">হিসাব</span>
-    </a>
     <a class="bn-item" data-page="hist" onclick="return go('hist')" aria-label="রিপোর্ট">
       <svg class="bn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12h22"></path><path d="M1 18h22"></path><path d="M1 6h22"></path></svg>
-      <span class="bn-label">রিপোর্ট</span>
+      <span class="bn-label">বিক্রি</span>
+    </a>
+    <a class="bn-item" data-page="wtr" onclick="return go('wtr')" aria-label="ওয়েটার">
+      <svg class="bn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"></circle><path d="M4 21v-2a4 4 0 014-4h8a4 4 0 014 4v2"></path></svg>
+      <span class="bn-label">ওয়েটার</span>
+    </a>
+    <a class="bn-item" data-page="bonus" onclick="return go('bonus')" aria-label="বোনাস">
+      <svg class="bn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="13" rx="2"></rect><circle cx="12" cy="12.5" r="3"></circle></svg>
+      <span class="bn-label">বোনাস</span>
     </a>
     <a class="bn-item" data-page="menu" onclick="return go('menu')" aria-label="মেনু">
       <svg class="bn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16"></path><path d="M4 12h16"></path><path d="M4 18h16"></path></svg>
