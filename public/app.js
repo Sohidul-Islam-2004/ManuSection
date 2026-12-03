@@ -5,13 +5,15 @@ const T = n => '৳' + (Math.round(n * 100) / 100).toLocaleString('en-US'), dt =
 const iso = v => new Date(v + 'T00:00:00').toISOString();
 
 let MC = null, ED = null, DC = null;
-let M = [], W = [], CATS = [], sel = new Set(), cart = [], bill = null, dirty = true, Q = '', IO, H = [], WD = [], tm, pollErrorShown = false;
+let M = [], W = [], CATS = [], CSEC = {}, CL = [], SEC = 'bangla', sel = new Set(), cart = [], bill = null, dirty = true, Q = '', IO, H = [], WD = [], tm, pollErrorShown = false;
 let OPEN = []; // Live open table orders from waiters
 let CURRENT_USER = null, pollTimer = null, clockTimer = null;
 let LOGIN_ROLE = 'cashier';
+try { const sv = localStorage.getItem('fpSec'); if (sv === 'bangla' || sv === 'chinese') SEC = sv; } catch (_) { /* ignore */ }
+const SECN = { bangla: 'বাংলা খাবার', chinese: 'চাইনিজ' };
 
 // Waiter Order Page State
-let W_TBL = '', W_SEL = new Set(), WCART = [], WQ = '';
+let W_TBL = '', W_SEL = new Set(), WCART = [], WQ = '', WIO;
 const PRESET_TABLES = ['T-1', 'T-2', 'T-3', 'T-4', 'T-5', 'T-6', 'T-7', 'T-8', 'পার্সেল'];
 
 function toast(m, bad) { const t = $('toast'); t.textContent = m; t.className = 'on' + (bad ? ' bad' : ''); clearTimeout(tm); tm = setTimeout(() => t.className = '', 2600); }
@@ -19,15 +21,17 @@ const G = f => async (...a) => { try { await f(...a); } catch (x) { toast(/E1100
 
 const load = G(async () => {
   if (CURRENT_USER.role === 'cashier') {
-    [M, W, CATS, OPEN] = await Promise.all([api('/menu'), api('/waiters'), api('/categories'), api('/orders/open')]);
+    [M, W, CL, OPEN] = await Promise.all([api('/menu'), api('/waiters'), api('/categories'), api('/orders/open')]);
     const activeNames = new Set(W.filter(w => w.active !== false).map(w => w.name));
     sel = new Set([...sel].filter(name => activeNames.has(name)));
     W_SEL = new Set([...W_SEL].filter(name => activeNames.has(name)));
   } else {
-    [M, CATS] = await Promise.all([api('/menu'), api('/categories')]);
+    [M, CL] = await Promise.all([api('/menu'), api('/categories')]);
     W = []; OPEN = [];
     W_SEL = new Set([CURRENT_USER.name]);
   }
+  CL.sort((a, b) => Object.keys(SECN).indexOf(a.section) - Object.keys(SECN).indexOf(b.section)); // বাংলা আগে, তারপর চাইনিজ (ভেতরের ক্রম ঠিক থাকে)
+  CATS = CL.map(c => c.name); CSEC = Object.fromEntries(CL.map(c => [c.name, c.section]));
   rm(); rw(); mp(); rlive(); rword();
 });
 
@@ -216,33 +220,72 @@ function loadTable(id) {
 }
 
 /* ---------- billing: menu ---------- */
-function matchItem(m, q) {
-  if (!q) return true;
-  const code = (m.code || '').toLowerCase();
-  const name = m.name.toLowerCase();
-  return code === q || code.startsWith(q) || name.includes(q);
+const secOf = m => CSEC[m.category] || m.section || 'bangla';
+// code like "52", "B1", "L20" -> ['', 52] / ['B', 1] / ['L', 20]
+function codeKey(c) { const m = /^([A-Za-z]*)(\d+)$/.exec(String(c || '').trim()); return m ? [m[1].toUpperCase(), +m[2]] : null; }
+function byCode([a], [b]) {
+  const x = codeKey(a.code), y = codeKey(b.code);
+  if (x && y) return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1];
+  return x ? -1 : y ? 1 : 0;
+}
+// empty -> null. A code typed exactly -> only that product (exact:true). Otherwise code-prefix + name matches across both sections.
+function findMenu(raw) {
+  const q = String(raw || '').trim().toLowerCase();
+  if (!q) return null;
+  const all = M.map((m, i) => [m, i]);
+  const ex = all.filter(([m]) => (m.code || '').toLowerCase() === q);
+  if (ex.length) return { exact: true, list: ex };
+  return {
+    exact: false,
+    list: all.filter(([m]) => { const c = (m.code || '').toLowerCase(); return (c && c.startsWith(q)) || m.name.toLowerCase().includes(q) || (m.nameEn || '').toLowerCase().includes(q); })
+  };
+}
+const isExact = q => { const r = findMenu(q); return !!(r && r.exact); };
+
+function itemRow(m, i, fn, big) {
+  const en = m.nameEn && m.nameEn.toLowerCase() !== m.name.toLowerCase() ? `<small class="en">${e(m.nameEn)}</small>` : '';
+  const note = m.note ? `<small class="nt">${e(m.note)}</small>` : '';
+  const btns = m.variants.map((v, j) => `<button onclick="${fn}(${i},${j})">${m.variants.length > 1 ? '<small>' + e(v.label) + '</small>' : ''}${v.price || '?'}</button>`).join('');
+  return `<div class="ir${big ? ' big' : ''}"><span class="nm"><span class="icode">${m.code ? e(m.code) : '–'}</span><span class="nx">${m.special ? '<em>★</em> ' : ''}${e(m.name)}${en}${note}</span></span><span class="pv">${btns}</span></div>`;
 }
 
-function rm() {
-  const q = Q.trim().toLowerCase();
-  const L = c => M.map((m, i) => [m, i]).filter(([m]) => m.category === c && matchItem(m, q));
-  const cs = CATS.filter(c => L(c).length);
-  $('tabs').innerHTML = cs.map(c => `<a data-c="${e(c)}" onclick="return jc(this)">${e(c)}<small>${L(c).length}</small></a>`).join('');
-  $('grid').innerHTML = cs.map(c => {
-    const l = L(c), lab = l.reduce((a, [m]) => m.variants.length > a.length ? m.variants.map(v => v.label) : a, []);
-    return `<section class="cat" data-c="${e(c)}"><h2>${e(c)}<small>${lab.length > 1 ? e(lab.join(' / ')) : ''}</small></h2><div class="its">` +
-      l.map(([m, i]) => `<div class="it"><span class="nm">${m.code ? `<span class="icode">${e(m.code)}</span>` : ''}${m.special ? '<em>★</em> ' : ''}${e(m.name)}</span><i></i><span class="pv">${m.variants.map((v, j) => `<button onclick="add(${i},${j})">${m.variants.length > 1 ? '<small>' + e(v.label) + '</small>' : ''}${v.price || '?'}</button>`).join('')}</span></div>`).join('') + '</div></section>';
+// one renderer for the cashier menu and the waiter menu
+function buildMenu(raw, o) {
+  const res = findMenu(raw);
+  const list = res ? res.list : M.map((m, i) => [m, i]).filter(([m]) => secOf(m) === SEC);
+  const inCat = c => list.filter(([m]) => m.category === c).sort(byCode);
+  const cs = CATS.filter(c => inCat(c).length);
+  const n = k => (res ? list : M.map((m, i) => [m, i])).filter(([m]) => secOf(m) === k).length;
+  $(o.secs).innerHTML = Object.keys(SECN).map(k => `<button type="button" class="${!res && SEC === k ? 'on' : ''}" onclick="setSec('${k}')">${SECN[k]}<small>${n(k)}</small></button>`).join('');
+  $(o.tabs).innerHTML = cs.map(c => `<a data-c="${e(c)}" onclick="return jumpCat(this,'${o.grid}')">${e(c)}<small>${inCat(c).length}</small></a>`).join('');
+  $(o.grid).innerHTML = cs.map(c => {
+    const l = inCat(c), codes = l.map(([m]) => m.code).filter(Boolean);
+    const range = codes.length > 1 ? `${e(codes[0])}–${e(codes[codes.length - 1])}` : codes.length ? e(codes[0]) : '';
+    const lab = l.reduce((a, [m]) => m.variants.length > a.length ? m.variants.map(v => v.label) : a, []);
+    const where = res ? ` · ${SECN[CSEC[c] || 'bangla']}` : '';
+    return `<section class="cat" data-c="${e(c)}"><h2>${e(c)}${range ? `<small>${range}</small>` : ''}<small class="lab">${lab.length > 1 ? e(lab.join(' / ')) : ''}${where}</small></h2><div class="ix">` +
+      l.map(([m, i]) => itemRow(m, i, o.fn, res && res.exact)).join('') + '</div></section>';
   }).join('') || '<p class="mu pad">কোনো আইটেম পাওয়া যায়নি</p>';
-
-  IO && IO.disconnect();
-  IO = new IntersectionObserver(es => es.forEach(x => {
+  o.io && o.io.disconnect();
+  const io = new IntersectionObserver(es => es.forEach(x => {
     if (!x.isIntersecting) return;
-    document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.c === x.target.dataset.c));
-    const a = document.querySelector('#tabs a.on'); if (a) $('tabs').scrollTo({ left: a.offsetLeft - 80, behavior: 'smooth' });
+    document.querySelectorAll('#' + o.tabs + ' a').forEach(a => a.classList.toggle('on', a.dataset.c === x.target.dataset.c));
+    const a = document.querySelector('#' + o.tabs + ' a.on'); if (a) $(o.tabs).scrollTo({ left: a.offsetLeft - 80, behavior: 'smooth' });
   }), { rootMargin: '-140px 0px -70% 0px' });
-  document.querySelectorAll('.cat').forEach(s => IO.observe(s));
-  quickRow('quick', 'add');
+  document.querySelectorAll('#' + o.grid + ' .cat').forEach(sx => io.observe(sx));
+  return io;
 }
+function jumpCat(a, grid) {
+  const t = [...document.querySelectorAll('#' + grid + ' .cat')].find(sx => sx.dataset.c === a.dataset.c);
+  if (t) t.scrollIntoView({ behavior: 'smooth' });
+  return false;
+}
+function setSec(k) {
+  SEC = k; try { localStorage.setItem('fpSec', k); } catch (_) { /* ignore */ }
+  Q = WQ = ''; $('q').value = ''; $('wq').value = '';
+  rm(); rwm();
+}
+function rm() { IO = buildMenu(Q, { secs: 'secs', tabs: 'tabs', grid: 'grid', fn: 'add', io: IO }); quickRow('quick', 'add'); }
 
 /* ---------- fast menu: best-sellers row + quantity badges on every item ---------- */
 function useStore() { try { return JSON.parse(localStorage.getItem('fpUse') || '{}'); } catch (_) { return {}; } }
@@ -268,24 +311,20 @@ function markQty() {
       const v = m.variants[+mm[2]], n = m.name + (m.variants.length > 1 ? ' (' + v.label + ')' : '');
       b.dataset.q = list.filter(x => x.n === n && x.p === v.price).reduce((s, x) => s + x.q, 0) || '';
     });
-    root.querySelectorAll('.it').forEach(it => it.classList.toggle('sel', !!it.querySelector('button[data-q]:not([data-q=""])')));
+    root.querySelectorAll('.ir').forEach(it => it.classList.toggle('sel', !!it.querySelector('button[data-q]:not([data-q=""])')));
   }));
 }
 
-function qkey(ev) {
-  if (ev.key !== 'Enter') return;
-  const q = Q.trim().toLowerCase();
-  if (!q) return;
-  const exact = M.findIndex(m => (m.code || '').toLowerCase() === q);
-  const idx = exact >= 0 ? exact : M.findIndex(m => matchItem(m, q));
-  if (idx >= 0) {
-    add(idx, 0);
-    $('q').value = Q = '';
-    rm();
-  }
+// Enter: single-size product -> added at once; several sizes -> cashier picks the size by tap
+function enterAdd(raw, fn, clear) {
+  const r = findMenu(raw);
+  if (!r || !r.list.length) return;
+  const [m, i] = r.list[0];
+  if (m.variants.length === 1) { fn(i, 0); clear(); }
+  else toast((m.code ? m.code + ' · ' : '') + m.name + ' — সাইজ বাছুন: ' + m.variants.map(v => v.label).join(' / '));
 }
-
-function jc(a) { [...document.querySelectorAll('.cat')].find(s => s.dataset.c === a.dataset.c).scrollIntoView({ behavior: 'smooth' }); return false; }
+function clearQ() { $('q').value = Q = ''; rm(); $('q').focus(); }
+function qkey(ev) { if (ev.key === 'Enter') enterAdd(Q, add, clearQ); }
 
 /* ---------- billing: waiters ---------- */
 function rw() {
@@ -302,6 +341,7 @@ function add(i, j, isParcel = false) {
   const f = cart.find(x => x.n === n && x.p === v.price && !!x.pr === isParcel);
   f ? f.q++ : cart.push({ n, b: m.name, p: v.price, q: 1, sp: m.special, pr: isParcel });
   rc();
+  if (isExact(Q)) clearQ(); // code diye add korle box khali hoye jay, porer code sathe sathe likha jay
 }
 function ac() {
   const n = $('cn').value.trim(), p = Number($('cp').value);
@@ -466,31 +506,9 @@ function rword() {
 }
 function wtw(i) { const n = W.filter(w => w.active !== false)[i].name; W_SEL.has(n) ? W_SEL.delete(n) : W_SEL.add(n); }
 
-function rwm() {
-  const q = WQ.trim().toLowerCase();
-  const L = c => M.map((m, i) => [m, i]).filter(([m]) => m.category === c && matchItem(m, q));
-  const cs = CATS.filter(c => L(c).length);
-  $('wtabs').innerHTML = cs.map(c => `<a data-wc="${e(c)}" onclick="return wjc(this.dataset.wc)">${e(c)}<small>${L(c).length}</small></a>`).join('');
-  $('wgrid').innerHTML = cs.map(c => {
-    const l = L(c);
-    return `<section class="cat" data-wc="${e(c)}"><h2>${e(c)}</h2><div class="its">` +
-      l.map(([m, i]) => `<div class="it"><span class="nm">${m.code ? `<span class="icode">${e(m.code)}</span>` : ''}${m.special ? '<em>★</em> ' : ''}${e(m.name)}</span><i></i><span class="pv">${m.variants.map((v, j) => `<button onclick="waddItem(${i},${j})">${m.variants.length > 1 ? '<small>' + e(v.label) + '</small>' : ''}${v.price || '?'}</button>`).join('')}</span></div>`).join('') + '</div></section>';
-  }).join('') || '<p class="mu pad">কোনো আইটেম পাওয়া যায়নি</p>';
-  quickRow('wquick', 'waddItem');
-}
-function wjc(c) { const el = [...document.querySelectorAll('[data-wc]')].find(x => x.dataset.wc === c); if (el) el.scrollIntoView({ behavior: 'smooth' }); return false; }
-function wqkey(ev) {
-  if (ev.key !== 'Enter') return;
-  const q = WQ.trim().toLowerCase();
-  if (!q) return;
-  const exact = M.findIndex(m => (m.code || '').toLowerCase() === q);
-  const idx = exact >= 0 ? exact : M.findIndex(m => matchItem(m, q));
-  if (idx >= 0 && M[idx].variants.length) {
-    waddItem(idx, 0);
-    $('wq').value = WQ = '';
-    rwm();
-  }
-}
+function rwm() { WIO = buildMenu(WQ, { secs: 'wsecs', tabs: 'wtabs', grid: 'wgrid', fn: 'waddItem', io: WIO }); quickRow('wquick', 'waddItem'); }
+function clearWQ() { $('wq').value = WQ = ''; rwm(); $('wq').focus(); }
+function wqkey(ev) { if (ev.key === 'Enter') enterAdd(WQ, waddItem, clearWQ); }
 function waddItem(i, j) {
   bump(i, j, 'wquick', 'waddItem');
   const m = M[i], v = m.variants[j], n = m.name + (m.variants.length > 1 ? ' (' + v.label + ')' : '');
@@ -498,6 +516,7 @@ function waddItem(i, j) {
   f ? f.q++ : WCART.push({ n, p: v.price, q: 1, sp: m.special, pr: false });
   rwcart();
   toast(n + ' যোগ হয়েছে');
+  if (isExact(WQ)) clearWQ();
 }
 function rwcart() {
   $('wtbl-lbl').textContent = W_TBL || 'টেবিল বাছুন';
@@ -633,21 +652,22 @@ function mp() {
   const q = $('mq').value.trim().toLowerCase(), missing = M.filter(noPrice);
   $('npbox').hidden = !missing.length;
   $('npbox').innerHTML = `<b>${missing.length}টি আইটেমের দাম নেই</b><div>${missing.map(m => `<button onclick="iform('${m._id}')">${e(m.name)}<span>দাম দিন</span></button>`).join('')}</div>`;
-  $('cs').innerHTML = [`<button class="${MC === null ? 'on' : ''}" onclick="pick(-1)"><span>সব আইটেম</span><small>${M.length}</small></button>`,
-  ...CATS.map((c, i) => `<button class="${MC === c ? 'on' : ''}" onclick="pick(${i})"><span>${e(c)}</span><small>${count(c)}</small></button>`)].join('');
+  $('cs').innerHTML = `<button class="${MC === null ? 'on' : ''}" onclick="pick(-1)"><span>সব আইটেম</span><small>${M.length}</small></button>` +
+    Object.keys(SECN).map(k => `<div class="sechead">${SECN[k]}</div>` + CATS.map((c, i) => [c, i]).filter(([c]) => (CSEC[c] || 'bangla') === k)
+      .map(([c, i]) => `<button class="${MC === c ? 'on' : ''}" onclick="pick(${i})"><span>${e(c)}</span><small>${count(c)}</small></button>`).join('')).join('');
   $('mtitle').textContent = q ? 'খোঁজার ফলাফল' : MC === null ? 'সব আইটেম' : MC;
   $('cdel').hidden = MC === null || !!q;
-  const show = M.filter(m => q ? (m.code + ' ' + m.name + ' ' + m.category).toLowerCase().includes(q) : MC === null || m.category === MC);
+  const show = M.filter(m => q ? ((m.code || '') + ' ' + m.name + ' ' + (m.nameEn || '') + ' ' + m.category).toLowerCase().includes(q) : MC === null || m.category === MC);
   const cs = CATS.filter(c => show.some(m => m.category === c) || (!q && (MC === c || MC === null)));
   $('pt').innerHTML = cs.map(c => {
-    const l = show.filter(m => m.category === c);
-    return `<div class="grp"><h4>${e(c)}<small>${l.length}টি</small></h4>` + (l.map(m =>
-      `<div class="mi"><span class="nm">${m.code ? `<span class="icode">${e(m.code)}</span>` : ''}${e(m.name)}</span><i></i><span class="pr">${m.variants.map(v => `<span class="${v.price > 0 ? '' : 'np'}">${m.variants.length > 1 ? '<small>' + e(v.label) + '</small>' : ''}<b>${v.price > 0 ? v.price : 'দাম নেই'}</b></span>`).join('')}</span> <span class="acts"><button class="stb ${m.special ? 'on' : ''}" title="স্পেশাল" aria-pressed="${!!m.special}" onclick="spm('${m._id}')">★</button><button class="sm" onclick="iform('${m._id}')">এডিট</button><button class="del" onclick="idel('${m._id}')">মুছুন</button></span></div>`).join('')
+    const l = show.filter(m => m.category === c).map(m => [m]).sort(byCode).map(([m]) => m);
+    return `<div class="grp"><h4>${e(c)}<small>${l.length}টি</small><small class="lab">${SECN[CSEC[c] || 'bangla']}</small></h4>` + (l.map(m =>
+      `<div class="mi"><span class="nm">${m.code ? `<span class="icode">${e(m.code)}</span>` : ''}${e(m.name)}${m.nameEn && m.nameEn.toLowerCase() !== m.name.toLowerCase() ? `<small class="en">${e(m.nameEn)}</small>` : ''}</span><i></i><span class="pr">${m.variants.map(v => `<span class="${v.price > 0 ? '' : 'np'}">${m.variants.length > 1 ? '<small>' + e(v.label) + '</small>' : ''}<b>${v.price > 0 ? v.price : 'দাম নেই'}</b></span>`).join('')}</span> <span class="acts"><button class="stb ${m.special ? 'on' : ''}" title="স্পেশাল" aria-pressed="${!!m.special}" onclick="spm('${m._id}')">★</button><button class="sm" onclick="iform('${m._id}')">এডিট</button><button class="del" onclick="idel('${m._id}')">মুছুন</button></span></div>`).join('')
       || '<p class="mu pad">এই ক্যাটাগরিতে এখনো আইটেম নেই — "+ নতুন আইটেম" চাপুন</p>') + `</div>`;
   }).join('') || '<p class="mu pad">কোনো আইটেম পাওয়া যায়নি</p>';
 }
 
-function pick(i) { MC = i < 0 ? null : CATS[i]; $('mq').value = ''; fclose(); mp(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+function pick(i) { MC = i < 0 ? null : CATS[i]; if (MC !== null) $('cn2s').value = CSEC[MC] || 'bangla'; $('mq').value = ''; fclose(); mp(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
 
 function vr(label = '', price = '') {
   $('vrows').insertAdjacentHTML('beforeend', `<div class="vrw"><input class="vl" placeholder="সাইজ (যেমন হাফ/ফুল)" value="${e(label)}"><input class="vp" type="number" min="0" placeholder="দাম" value="${price}"><button class="del" onclick="vdel(this)">×</button></div>`);
@@ -658,13 +678,24 @@ function vdel(b) { b.parentElement.remove(); if (!$('vrows').children.length) vr
 function iform(id) {
   if (!CATS.length) return toast('আগে একটি ক্যাটাগরি যোগ করুন', 1);
   const m = M.find(x => x._id === id); ED = m ? m._id : null;
-  $('pc').innerHTML = CATS.map(c => `<option>${e(c)}</option>`).join('');
+  $('pc').innerHTML = Object.keys(SECN).map(k => `<optgroup label="${SECN[k]}">` + CATS.filter(c => (CSEC[c] || 'bangla') === k).map(c => `<option>${e(c)}</option>`).join('') + '</optgroup>').join('');
   $('pc').value = m ? m.category : MC !== null ? MC : CATS[0];
-  $('pcode').value = m && m.code ? m.code : '';
+  $('pcode').value = m ? (m.code || '') : nextCode($('pc').value);
+  $('pen').value = m && m.nameEn ? m.nameEn : ''; $('pnote').value = m && m.note ? m.note : '';
   $('pn').value = m ? m.name : ''; $('ps').checked = !!(m && m.special); $('vrows').innerHTML = '';
   m && m.variants.length ? m.variants.forEach(v => vr(m.variants.length > 1 ? v.label : v.label === 'Full' ? '' : v.label, v.price || '')) : vr();
   $('ft').textContent = m ? 'আইটেম পরিবর্তন' : 'নতুন আইটেম'; $('fs').textContent = m ? 'পরিবর্তন সেভ করুন' : 'আইটেম যোগ করুন';
   $('fm').hidden = false; $('fm').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('pn').focus({ preventScroll: true });
+}
+// next free code for a category: keeps the category's letter prefix (B, L, D, J, P... or plain number) and continues the highest number used anywhere with that prefix
+function nextCode(cat) {
+  const keys = M.filter(m => m.category === cat).map(m => codeKey(m.code)).filter(Boolean);
+  let prefix = null;
+  if (keys.length) { const cnt = {}; keys.forEach(k => cnt[k[0]] = (cnt[k[0]] || 0) + 1); prefix = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0]; }
+  else if ((CSEC[cat] || 'bangla') === 'chinese') prefix = '';
+  if (prefix === null) return '';
+  const nums = M.map(m => codeKey(m.code)).filter(k => k && k[0] === prefix).map(k => k[1]);
+  return prefix + ((nums.length ? Math.max(...nums) : 0) + 1);
 }
 function fclose() { $('fm').hidden = true; ED = null; }
 
@@ -676,12 +707,12 @@ const padd = G(async () => {
   const rows = [...document.querySelectorAll('.vrw')].map(r => ({ label: r.querySelector('.vl').value.trim(), price: r.querySelector('.vp').value })).filter(v => v.label || v.price !== '');
   if (!name) throw new Error('আইটেমের নাম দিন');
   if (!rows.length || rows.some(v => !(+v.price > 0))) throw new Error('প্রতিটি সাইজের সঠিক দাম দিন');
-  const body = { code, name, category, special: $('ps').checked, variants: rows.map(v => ({ label: v.label || 'Full', price: +v.price })) };
+  const body = { code, name, nameEn: $('pen').value.trim(), note: $('pnote').value.trim(), category, special: $('ps').checked, variants: rows.map(v => ({ label: v.label || 'Full', price: +v.price })) };
   const editing = ED;
   saving = true;
   try { await api(editing ? '/items/' + editing : '/items', editing ? 'PUT' : 'POST', body); } finally { saving = false; }
   MC = category; $('mq').value = ''; await load();
-  if (editing) fclose(); else { $('pcode').value = ''; $('pn').value = ''; $('ps').checked = false; $('vrows').innerHTML = ''; vr(); $('pc').value = category; $('pn').focus(); }
+  if (editing) fclose(); else { $('pcode').value = nextCode(category); $('pn').value = ''; $('pen').value = ''; $('pnote').value = ''; $('ps').checked = false; $('vrows').innerHTML = ''; vr(); $('pc').value = category; $('pn').focus(); }
   toast(editing ? 'আইটেম আপডেট হয়েছে' : name + ' যোগ হয়েছে');
 });
 
@@ -699,7 +730,7 @@ const idel = G(async id => {
 /* categories */
 const cadd = G(async () => {
   const name = $('cn2').value.trim(); if (!name) throw new Error('ক্যাটাগরির নাম দিন');
-  await api('/categories', 'POST', { name }); $('cn2').value = ''; MC = name; $('mq').value = ''; fclose(); await load(); toast('ক্যাটাগরি যোগ হয়েছে');
+  await api('/categories', 'POST', { name, section: $('cn2s').value }); $('cn2').value = ''; MC = name; $('mq').value = ''; fclose(); await load(); toast('ক্যাটাগরি যোগ হয়েছে');
 });
 
 async function cremove(query) {

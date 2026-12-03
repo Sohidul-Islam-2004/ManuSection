@@ -7,10 +7,14 @@ const express = require('express'),
   crypto = require('crypto');
 const { Schema, model } = mongoose;
 
+const SECTIONS = ['bangla', 'chinese']; // মেনুর দুটি সেকশন: বাংলা খাবার ও চাইনিজ
 const Item = model('Item', new Schema({
-  code: String,
+  code: String, // কোড লিখলেই আইটেম আসে (যেমন 52, B1, L20)
   name: String,
+  nameEn: { type: String, default: '' },
+  note: { type: String, default: '' }, // সেট/কম্বোর ভেতরে কী কী আছে
   category: String,
+  section: { type: String, enum: SECTIONS, default: 'bangla' },
   special: { type: Boolean, default: false },
   variants: [{ label: String, price: Number, _id: false }]
 }));
@@ -21,7 +25,7 @@ const Waiter = model('Waiter', new Schema({
   active: { type: Boolean, default: true },
   passwordHash: { type: String, select: false }
 }));
-const Category = model('Category', new Schema({ name: { type: String, unique: true } }));
+const Category = model('Category', new Schema({ name: { type: String, unique: true }, section: { type: String, enum: SECTIONS, default: 'bangla' } }));
 const Counter = model('Counter', new Schema({ _id: String, n: Number }));
 const billSchema = new Schema({
   no: Number,
@@ -216,17 +220,28 @@ function cleanItem(b) {
   else if (!category) error = 'ক্যাটাগরি বাছুন';
   else if (!variants.length || variants.some(v => !(v.price > 0))) error = 'প্রতিটি সাইজের সঠিক দাম দিন';
   else if (new Set(variants.map(v => v.label.toLowerCase())).size !== variants.length) error = 'একই সাইজ দুইবার দেওয়া হয়েছে';
-  return { error, data: { code, name, category, special: !!b.special, variants } };
+  return { error, data: { code, name, nameEn: String(b.nameEn || '').trim(), note: String(b.note || '').trim(), category, special: !!b.special, variants } };
 }
 
 const same = s => new RegExp('^' + s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i');
-const keepCategory = name => Category.updateOne({ name }, { name }, { upsert: true });
+async function sectionOf(name) {
+  const c = await Category.findOne({ name }).lean();
+  if (c && c.section) return c.section;
+  const it = await Item.findOne({ category: name }).lean();
+  return (it && it.section) || 'bangla';
+}
+const keepCategory = async name => Category.updateOne({ name }, { $setOnInsert: { section: await sectionOf(name) } }, { upsert: true });
 
 async function saveItem(req, res, id) {
   const { error, data } = cleanItem(req.body);
   if (error) return res.status(400).json({ error });
   const dup = await Item.findOne({ name: same(data.name), category: data.category });
   if (dup && String(dup._id) !== id) return res.status(400).json({ error: 'এই ক্যাটাগরিতে এই নামের আইটেম আগেই আছে' });
+  if (data.code) { // কোড অবশ্যই ইউনিক, না হলে কোড লিখে ভুল আইটেম আসবে
+    const cd = await Item.findOne({ code: same(data.code) });
+    if (cd && String(cd._id) !== id) return res.status(400).json({ error: `কোড ${data.code} আগেই "${cd.name}" আইটেমে ব্যবহার হচ্ছে` });
+  }
+  data.section = await sectionOf(data.category);
   if (!id) return res.json(await Item.create(data));
   const old = await Item.findById(id);
   if (!old) return res.status(404).json({ error: 'আইটেমটি পাওয়া যায়নি' });
@@ -436,16 +451,26 @@ app.get('/api/reports/waiters', ah(async (req, res) => {
 
 // Categories
 app.get('/api/categories', ah(async (req, res) => {
-  const order = [...new Set((await Item.find().sort('_id').select('category')).map(i => i.category))];
-  const extra = (await Category.find().sort('_id')).map(c => c.name).filter(n => !order.includes(n));
-  res.json([...order, ...extra]);
+  // each entry: { name, section } — section decides whether it shows under বাংলা or চাইনিজ
+  const items = await Item.find().sort('_id').select('category section').lean();
+  const docs = await Category.find().sort('_id').lean();
+  const docSec = Object.fromEntries(docs.map(c => [c.name, c.section]));
+  const out = [], seen = new Set();
+  items.forEach(i => {
+    if (seen.has(i.category)) return;
+    seen.add(i.category);
+    out.push({ name: i.category, section: docSec[i.category] || i.section || 'bangla' });
+  });
+  docs.forEach(c => { if (!seen.has(c.name)) { seen.add(c.name); out.push({ name: c.name, section: c.section || 'bangla' }); } });
+  res.json(out);
 }));
 app.post('/api/categories', ah(async (req, res) => {
   const name = String(req.body.name || '').trim();
   if (!name) return res.status(400).json({ error: 'ক্যাটাগরির নাম দিন' });
   if (await Category.findOne({ name: same(name) }) || await Item.findOne({ category: same(name) }))
     return res.status(400).json({ error: 'এই নামে ক্যাটাগরি আগেই আছে' });
-  res.json(await Category.create({ name }));
+  const section = SECTIONS.includes(req.body.section) ? req.body.section : 'bangla';
+  res.json(await Category.create({ name, section }));
 }));
 app.delete('/api/categories', ah(async (req, res) => {
   const name = String(req.query.name || ''),
@@ -454,7 +479,7 @@ app.delete('/api/categories', ah(async (req, res) => {
   if (await Item.countDocuments({ category: name })) {
     if (moveTo && moveTo !== name) {
       await keepCategory(moveTo);
-      await Item.updateMany({ category: name }, { category: moveTo });
+      await Item.updateMany({ category: name }, { category: moveTo, section: await sectionOf(moveTo) });
     } else if (req.query.withItems === '1') {
       await Item.deleteMany({ category: name });
     } else {

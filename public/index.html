@@ -9,7 +9,6 @@
   <link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="icon" href="logo.jpg" type="image/jpeg">
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="theme-staff.css">
 </head>
 <body>
   <section id="login-screen" class="page">
@@ -62,8 +61,9 @@
       <div class="pos">
         <div class="menu">
           <div class="mh">
-            <input id="q" placeholder="কোড (যেমন 52) বা নাম লিখে খুঁজুন..." oninput="Q=this.value;rm()" onkeydown="qkey(event)" class="input">
+            <input id="q" placeholder="কোড লিখুন (যেমন 52, B1, L20) অথবা নাম..." oninput="Q=this.value;rm()" onkeydown="qkey(event)" class="input" autocomplete="off" autocapitalize="off" spellcheck="false">
           </div>
+          <div id="secs" class="secs"></div>
           <div id="quick" class="quick" hidden></div>
           <div id="tabs" class="tabs"></div>
           <div id="grid"></div>
@@ -154,8 +154,9 @@
       <div class="pos">
         <div class="menu">
           <div class="mh">
-            <input id="wq" placeholder="কোড বা খাবারের নাম লিখুন..." oninput="WQ=this.value;rwm()" onkeydown="wqkey(event)">
+            <input id="wq" placeholder="কোড লিখুন (যেমন 52, B1, L20) অথবা নাম..." oninput="WQ=this.value;rwm()" onkeydown="wqkey(event)" autocomplete="off" autocapitalize="off" spellcheck="false">
           </div>
+          <div id="wsecs" class="secs"></div>
           <div id="wquick" class="quick" hidden></div>
           <div id="wtabs" class="tabs"></div>
           <div id="wgrid"></div>
@@ -248,13 +249,14 @@
     <!-- 5. MENU MANAGEMENT PAGE -->
     <div id="pg-menu" class="page">
       <h1>মেনু</h1>
-      <p class="mu">বাম পাশ থেকে ক্যাটাগরি বাছুন, তারপর তার ভেতরে আইটেম যোগ বা পরিবর্তন করুন।</p>
+      <p class="mu">বাংলা বা চাইনিজ সেকশনের ক্যাটাগরি বাছুন, তারপর তার ভেতরে আইটেম যোগ বা পরিবর্তন করুন। প্রতিটি আইটেমের একটি আলাদা কোড থাকে — বিলিংয়ে কোড লিখলেই আইটেম চলে আসে।</p>
       <div id="npbox" class="alert" hidden></div>
       <div class="two">
         <div class="card side">
           <h3>ক্যাটাগরি</h3>
           <div class="addrow">
             <input id="cn2" placeholder="নতুন ক্যাটাগরি" onkeydown="if(event.key==='Enter')cadd()">
+            <select id="cn2s" aria-label="সেকশন"><option value="bangla">বাংলা</option><option value="chinese">চাইনিজ</option></select>
             <button onclick="cadd()">যোগ</button>
           </div>
           <div id="cs" class="cl"></div>
@@ -272,10 +274,14 @@
           <div id="fm" class="card" hidden onkeydown="if(event.key==='Enter'&&event.target.tagName==='INPUT')padd()">
             <h3 id="ft">নতুন আইটেম</h3>
             <div class="g2">
-              <div class="f"><label>মেনু কোড (যেমন 01, 52)</label><input id="pcode" placeholder="ঐচ্ছিক কোড"></div>
+              <div class="f"><label>মেনু কোড (যেমন 52, B1, L20)</label><input id="pcode" placeholder="অটো কোড বসানো হয়, বদলানো যায়" autocomplete="off"></div>
               <div class="f"><label>আইটেমের নাম</label><input id="pn"></div>
             </div>
-            <div class="f"><label>ক্যাটাগরি</label><select id="pc"></select></div>
+            <div class="g2">
+              <div class="f"><label>ইংরেজি নাম (ঐচ্ছিক)</label><input id="pen"></div>
+              <div class="f"><label>বিবরণ (ঐচ্ছিক, সেট/কম্বোর ভেতরে কী আছে)</label><input id="pnote"></div>
+            </div>
+            <div class="f"><label>ক্যাটাগরি (সেকশন অনুযায়ী সাজানো)</label><select id="pc" onchange="$('pcode').value=ED?$('pcode').value:nextCode($('pc').value)"></select></div>
             <div class="f">
               <label>সাইজ ও দাম (সাইজ একটাই হলে শুধু দাম দিন)</label>
               <div id="vrows"></div>
